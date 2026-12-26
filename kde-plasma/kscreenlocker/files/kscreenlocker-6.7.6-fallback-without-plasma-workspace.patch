@@ -1,0 +1,41 @@
+Drop the "switch user" button from the fallback lock screen: its QML module lives in plasma-workspace,
+which is not installed here. Without this the greeter would terminate.
+
+--- a/greeter/fallbacktheme/LockScreen.qml
++++ b/greeter/fallbacktheme/LockScreen.qml
+@@ -11,7 +11,6 @@
+ import org.kde.kirigami 2.20 as Kirigami
+ import org.kde.kquickcontrolsaddons 2.0
+ import org.kde.ksvg 1.0 as KSvg
+-import org.kde.plasma.private.sessions 2.0
+ 
+ Item {
+     id: lockScreen
+@@ -25,10 +24,6 @@
+         width: parent.width
+         height: parent.height
+         color: "#1d99f3"
+-    }
+-
+-    SessionManagement {
+-        id: sessionManagment
+     }
+ 
+     KSvg.FrameSvgItem {
+@@ -71,7 +66,7 @@
+     Greeter {
+         id: unlockUI
+ 
+-        switchUserEnabled: sessionManagment.canSwitchUser
++        switchUserEnabled: false
+ 
+         visible: opacity > 0
+         opacity: mainStack.currentItem == unlockUI
+@@ -81,7 +76,6 @@
+             }
+         }
+ 
+-        onSwitchUserClicked: sessionManagment.switchUser()
+     }
+ 
+     function returnToLogin() {

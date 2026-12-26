@@ -52,8 +52,6 @@ src_install() {
 	insinto /etc/skel/.config
 	doins "${FILESDIR}/kxkbrc"
 
-	insinto /usr/lib/systemd/user/plasma-kwin_wayland.service.d
-	newins "${FILESDIR}/kwin.conf" vf2lt.conf
 	systemd_dounit "${FILESDIR}/vf2lt-firstboot.service"
 	dosbin "${FILESDIR}"/vf2lt-{grow-root,install-ssd,flash-spi}
 	keepdir /var/lib/vf2lt

@@ -5,11 +5,9 @@ sys-kernel/installkernel systemd systemd-boot uki ukify -dracut -grub
 # Graphics: Vulkan driver for the PowerVR GPU, OpenGL on top through Zink, llvmpipe as fallback
 media-libs/mesa vulkan llvm wayland
 # Wayland only: the SDDM greeter runs directly on KWin, no X11 session
-kde-plasma/plasma-login-sessions wayland -X
 gui-apps/sddm systemd -elogind
 gui-apps/sddm-gentoo-config kwin systemd
 # keep it small
-kde-plasma/plasma-workspace -appstream -flatpak
 net-misc/networkmanager -modemmanager -bluetooth -ppp wifi tools
 media-video/pipewire sound-server
 # required by the file/print dialog of the portal

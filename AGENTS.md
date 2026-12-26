@@ -122,9 +122,15 @@ After the reboot approved by the human: `uname -r`, `dmesg -l err,warn`,
 ## Desktop
 
 Default session: **LXQt on KWin**, Wayland only (`vf2lt-lxqt` -> `startlxqtwayland`). SDDM runs its
-greeter on KWin as well. A minimal Plasma session is installed as second choice.
+greeter on KWin as well. The Plasma session is deliberately not installed, only the parts KDE
+programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras).
 
 - `package.mask/wayland-only` blocks `xorg-server` and `kwin-x11` so that they cannot creep in.
+- `package.mask/no-plasma-session` blocks `plasma-workspace` and `plasma-desktop`.
+- `kde-plasma/kscreenlocker` is a small overlay fork: the Gentoo ebuild pulls in `plasma-workspace`
+  only for the lock screen theme. The fork drops that dependency and patches the built-in fallback
+  theme, which would crash otherwise. **With every KWin/Plasma bump the fork needs the same bump**;
+  afterwards test locking and unlocking with `loginctl lock-session`.
 - `profile/package.use.mask/lxqt` unmasks `lxqt-meta[wayland]`, which riscv masks only because
   `lxqt-wayland-session` lacks the keyword. Remove both overrides once upstream keywords it.
 - `startlxqtwayland` derives the keyboard layout from `LANG`. `~/.config/kxkbrc` with a `LayoutList`
@@ -137,9 +143,8 @@ greeter on KWin as well. A minimal Plasma session is installed as second choice.
 
 ## Procedure: Plasma, SDDM, U-Boot, firmware
 
-- **Plasma:** `package.mask/plasma` keeps everything on 6.7 while 6.8 is incomplete for riscv. Lift
-  it once `kde-plasma/plasma-desktop-6.8*` carries `~riscv`. Wayland only: `kwin-x11` and an Xorg
-  session must not come in (check `emerge -p`).
+- **KWin and KDE parts:** `package.mask/plasma` keeps everything on 6.7 while 6.8 is incomplete for
+  riscv. Lift it once `kde-plasma/kwin-6.8*` carries `~riscv`, and bump `kscreenlocker` with it.
 - **SDDM:** the greeter runs in `kwin_wayland`. If its options change, adjust `sddm.conf`.
 - **U-Boot:** bumping the ebuild is enough. Flashing is always the human's decision.
 - **Firmware:** sources are pinned to commits. After a bump run `pkgdev manifest` and compare the

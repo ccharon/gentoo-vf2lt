@@ -55,6 +55,11 @@ Deliberately **not** included:
 No patch needed. OPV carries "check supported blend mode" for 6.3.6; `kwin-6.7.6` already checks it
 (`drm_pipeline.cpp`, `hasEnum(PreMultiplied)`). Escape hatch for a black screen: `KWIN_DRM_NO_AMS=1`.
 
+## kscreenlocker (`kde-plasma/kscreenlocker`, overlay fork)
+
+`fallback-without-plasma-workspace.patch` (**local**): removes the "switch user" button from the
+built-in lock screen, whose QML module lives in `plasma-workspace`.
+
 ## Done
 
 (List removed patches here with the date and the version that contains them.)

@@ -1,0 +1,3 @@
+# The desktop is LXQt on KWin. Fail loudly if anything pulls in the Plasma session.
+kde-plasma/plasma-workspace
+kde-plasma/plasma-desktop
