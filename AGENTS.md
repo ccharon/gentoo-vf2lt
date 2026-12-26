@@ -137,7 +137,13 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
   prevents that; it comes from `/etc/skel`. Check this after every update of that package.
 - `ZINK_INLINE_UNIFORMS=1` is only for the compositor; `/etc/xdg/lxqt/session.conf` resets it for
   applications.
-- Portals: `lxqt-portals.conf` (KWin screen sharing through the KDE portal). Secrets: KWallet for
+- Upstream reference: <https://lxqt-project.org/wiki/Wayland-Session.html>. Re-read it on LXQt bumps.
+- Portals: `lxqt-portals.conf`. The KDE portal needs `XDG_CURRENT_DESKTOP=KDE` or it offers no screen
+  sharing (`src/desktopportal.cpp`); a user unit drop-in sets it for that service only.
+- Resolution and scaling: System Settings (`kscreen`), not the "global scaling" of LXQt (X11 only).
+  Monitor off when idle: `/etc/xdg/lxqt/power.conf` calls `kscreen-doctor`.
+- On Wayland the LXQt dialogs for shortcuts, pointer speed, touchpad and keyboard layout are inactive;
+  KWin handles these. Secrets: KWallet for
   both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/gtk-*/settings.ini`, dconf).
 - Network: `nm-applet`; Bluetooth: `blueman` (needs a USB adapter, see hardware facts).
 

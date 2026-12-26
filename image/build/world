@@ -10,6 +10,7 @@ gui-apps/sddm-gentoo-config
 kde-apps/kio-extras
 kde-plasma/breeze
 kde-plasma/breeze-gtk
+kde-plasma/kscreen
 kde-plasma/kwallet-pam
 kde-plasma/kwin
 kde-plasma/systemsettings

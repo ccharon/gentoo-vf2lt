@@ -31,6 +31,9 @@ src_install() {
 	insinto /etc/xdg/lxqt
 	newins "${FILESDIR}/lxqt-session.conf" session.conf
 	doins "${FILESDIR}/lxqt.conf"
+	newins "${FILESDIR}/lxqt-power.conf" power.conf
+	insinto /usr/lib/systemd/user/plasma-xdg-desktop-portal-kde.service.d
+	newins "${FILESDIR}/portal-kde.conf" vf2lt.conf
 	insinto /etc/xdg/xdg-desktop-portal
 	doins "${FILESDIR}/lxqt-portals.conf"
 	insinto /etc/xdg/autostart
