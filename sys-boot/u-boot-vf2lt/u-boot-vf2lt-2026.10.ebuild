@@ -22,7 +22,6 @@ BDEPEND="
 	dev-python/pyelftools
 	dev-python/pyyaml
 	dev-python/setuptools
-	net-libs/gnutls
 	sys-apps/dtc
 "
 
@@ -30,6 +29,9 @@ src_compile() {
 	unset CFLAGS LDFLAGS CPPFLAGS
 	emake -C "${WORKDIR}/opensbi-${OPENSBI_PV}" PLATFORM=generic FW_TEXT_START=0x40000000 CC="$(tc-getCC)"
 	emake starfive_visionfive2_defconfig
+	# mkeficapsule is unused and would need gnutls with PKCS#11
+	scripts/config --disable TOOLS_MKEFICAPSULE || die
+	emake olddefconfig
 	# OpenSSL 4 removed the ENGINE API; only image signing in the host tools uses it, which we do not
 	emake HOSTCFLAGS="-DOPENSSL_ENGINE_STUBS" OPENSBI="${WORKDIR}/opensbi-${OPENSBI_PV}/build/platform/generic/firmware/fw_dynamic.bin"
 }

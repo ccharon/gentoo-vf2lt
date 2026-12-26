@@ -35,7 +35,7 @@ export FEATURES="-sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbo
 EM="/xpy/usr/bin/emerge --color n --usepkgonly --binpkg-respect-use=y --with-bdeps=n --jobs=6 --backtrack=20"
 $EM --oneshot sys-kernel/installkernel sys-apps/systemd
 mkdir -p /boot/EFI/{Linux,BOOT,systemd} /boot/loader
-$EM --noreplace $(cat /build/world) $(cat /build/world-board)
+$EM --noreplace $(cat /build/world) $(grep -v u-boot-vf2lt /build/world-board)
 $EM --update --deep --newuse @world
 
 # --- systemd-boot (U-Boot starts the removable-media path, no EFI variables needed)
@@ -61,6 +61,8 @@ systemctl set-default graphical.target
 systemctl enable sddm NetworkManager sshd bluetooth systemd-timesyncd vf2lt-firstboot serial-getty@ttyS0 power-profiles-daemon 2>&1 | grep -v Created || true
 systemctl disable systemd-networkd systemd-networkd-wait-online NetworkManager-wait-online 2>/dev/null || true
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
+
+$EM --noreplace sys-boot/u-boot-vf2lt
 
 # --- clean up: nothing of the build host may stay in the image
 : > /etc/machine-id; rm -f /var/lib/dbus/machine-id /var/lib/systemd/random-seed /etc/ssh/ssh_host_*
