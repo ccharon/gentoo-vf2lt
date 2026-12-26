@@ -143,7 +143,10 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
 - Resolution and scaling: System Settings (`kscreen`), not the "global scaling" of LXQt (X11 only).
   Monitor off when idle: `/etc/xdg/lxqt/power.conf` calls `kscreen-doctor`.
 - On Wayland the LXQt dialogs for shortcuts, pointer speed, touchpad and keyboard layout are inactive;
-  KWin handles these.
+  KWin handles these. The System Settings pages for mouse, touchpad and keyboard come from the overlay
+  package `kde-plasma/plasma-input-kcms`: the `plasma-desktop` source with its own `CMakeLists.txt`
+  (`files/CMakeLists-<major.minor>.txt`) that builds only these pages. **Bump it with every Plasma
+  bump** and compare that file with the upstream one.
 - Secrets: KWallet for both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/gtk-*/settings.ini`, dconf).
 - Network: `nm-applet`; Bluetooth: `blueman` (needs a USB adapter, see hardware facts).
 
