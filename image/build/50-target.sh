@@ -23,7 +23,7 @@ echo vf2lt > /etc/hostname
 printf '127.0.0.1 localhost vf2lt\n::1 localhost vf2lt\n' > /etc/hosts
 
 # --- boot
-echo "root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rootwait rw console=ttyS0,115200 console=tty0 earlycon=sbi video=1920x1080@60" > /etc/kernel/cmdline
+echo "root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rootwait rw console=ttyS0,115200 console=tty0 earlycon=sbi video=efifb:off video=1920x1080@60" > /etc/kernel/cmdline
 echo gentoo > /etc/kernel/entry-token
 : > /etc/fstab  # filled at the end: the kernel package refuses to install while a listed /boot is not mounted
 

@@ -70,6 +70,14 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
   edited on any PC with a card reader.
 - No initramfs. MMC, NVMe, PCIe, PHYs, PMIC, ext4 and vfat therefore must be built in (`=y`).
   `MMC_BLOCK=y` only takes effect together with `RPMB=y`.
+- **Never let the kernel use the EFI framebuffer** (`efifb`, `efidrm`, `simpledrm`). The factory U-Boot leaves
+  the memory of its logo at 0xfe000000 unreserved; it lies inside the swiotlb bounce buffer that the SD
+  controller needs for memory above 4 GB. Console output then corrupts data read from and written to the
+  card (random SIGILL/SIGSEGV, broken ext4 journal). `CONFIG_FB_EFI` is off in the kernel fragment, and
+  `video=efifb:off` in `/etc/kernel/cmdline` covers kernels built without it. Keep both.
+- The factory U-Boot prints only to the serial port. After its logo the screen stays dark until the HDMI
+  driver is loaded from the root file system.
+- The microSD card is `mmc 0` in U-Boot (`mmc 1` does not exist on this board).
 - U-Boot does not store EFI variables persistently, so `bootctl set-default` is unreliable. Set the
   default in `/boot/loader/loader.conf`.
 - After changing `boot.cmd` or a hook, run `image/build/40-boottest.sh` on a PC (all four
