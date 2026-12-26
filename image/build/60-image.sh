@@ -1,7 +1,20 @@
 #!/bin/bash
 # amd64 container (as root, needs CAP_SYS_ADMIN for a bind mount): turn the target tree /target into a bootable GPT image /out/$1
+# The tree comes as a tar stream on stdin (docker export vf2lt-target), see make-image.sh.
 set -e
-. /ids; I=/out/$1; T=/target; rm -f "$I"
+. /ids; I=/out/$1; T=/target; rm -f "$I"; mkdir -p $T
+tar -xpf - -C $T --xattrs --xattrs-include='*' --numeric-owner --exclude=dev/* \
+  --exclude=xpy --exclude=ids --exclude=build --exclude=cfg --exclude=dl --exclude=overlay \
+  --exclude=.dockerenv --exclude=usr/bin/qemu-riscv64 --exclude='pre.sh' --exclude='p2.sh' --exclude='plan.log'
+# Docker mounts its own versions of these three files over the real ones
+echo vf2lt > $T/etc/hostname
+printf '127.0.0.1 localhost vf2lt\n::1 localhost vf2lt\n' > $T/etc/hosts
+rm -f $T/etc/resolv.conf; : > $T/etc/resolv.conf
+rm -rf $T/run/* $T/var/tmp/* $T/tmp/*; mkdir -p $T/{dev,proc,sys,run,tmp,boot,var/tmp}; chmod 1777 $T/tmp $T/var/tmp
+for f in etc/hostname etc/fstab boot/boot.scr boot/vf2_uEnv.txt boot/EFI/BOOT/BOOTRISCV64.EFI boot/vf2lt/Image \
+         boot/vf2lt/board.dtb usr/share/vf2lt/u-boot/u-boot.itb; do [ -s "$T/$f" ] || { echo "missing: $f" >&2; exit 1; }; done
+ls $T/boot/EFI/Linux/*.efi
+getcap $T/usr/bin/kwin_wayland 2>/dev/null || true
 BOOT=$((512*1024*1024)); USED=$(du -sxB1 --exclude=$T/boot $T | cut -f1)
 RSZ=$(( (USED*115/100 + 1024*1024*1024) / 1048576 * 1048576 ))
 truncate -s $((16384*512 + BOOT + RSZ + 2*1048576)) "$I"

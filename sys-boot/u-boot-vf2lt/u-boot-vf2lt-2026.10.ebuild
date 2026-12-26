@@ -30,7 +30,8 @@ src_compile() {
 	unset CFLAGS LDFLAGS CPPFLAGS
 	emake -C "${WORKDIR}/opensbi-${OPENSBI_PV}" PLATFORM=generic FW_TEXT_START=0x40000000 CC="$(tc-getCC)"
 	emake starfive_visionfive2_defconfig
-	emake OPENSBI="${WORKDIR}/opensbi-${OPENSBI_PV}/build/platform/generic/firmware/fw_dynamic.bin"
+	# OpenSSL 4 removed the ENGINE API; only image signing in the host tools uses it, which we do not
+	emake HOSTCFLAGS="-DOPENSSL_ENGINE_STUBS" OPENSBI="${WORKDIR}/opensbi-${OPENSBI_PV}/build/platform/generic/firmware/fw_dynamic.bin"
 }
 
 src_install() {

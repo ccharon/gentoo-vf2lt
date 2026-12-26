@@ -6,7 +6,7 @@ set -e
 P=default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
 mkdir -p /var/db/repos/gentoo /var/db/repos/vf2lt /etc/kernel
 [ -d /var/db/repos/gentoo/sys-apps ] || tar -xf /dl/gentoo-latest.tar.xz -C /var/db/repos/gentoo --strip-components=1
-cp -r /cfg/etc/. /etc/; cp -rT /overlay /var/db/repos/vf2lt
+rm -rf /etc/portage/package.*; cp -r /cfg/etc/. /etc/; cp -rT /overlay /var/db/repos/vf2lt
 ln -sfn /var/db/repos/vf2lt/patches /etc/portage/patches
 eselect profile set $P
 
