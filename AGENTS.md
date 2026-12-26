@@ -143,8 +143,8 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
 - Resolution and scaling: System Settings (`kscreen`), not the "global scaling" of LXQt (X11 only).
   Monitor off when idle: `/etc/xdg/lxqt/power.conf` calls `kscreen-doctor`.
 - On Wayland the LXQt dialogs for shortcuts, pointer speed, touchpad and keyboard layout are inactive;
-  KWin handles these. Secrets: KWallet for
-  both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/gtk-*/settings.ini`, dconf).
+  KWin handles these.
+- Secrets: KWallet for both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/gtk-*/settings.ini`, dconf).
 - Network: `nm-applet`; Bluetooth: `blueman` (needs a USB adapter, see hardware facts).
 
 ## Procedure: Plasma, SDDM, U-Boot, firmware
