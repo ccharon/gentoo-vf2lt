@@ -155,7 +155,12 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
 - **KWin and KDE parts:** `package.mask/plasma` keeps everything on 6.7 while 6.8 is incomplete for
   riscv. Lift it once `kde-plasma/kwin-6.8*` carries `~riscv`, and bump `kscreenlocker` with it.
 - **SDDM:** the greeter runs in `kwin_wayland`. If its options change, adjust `sddm.conf`.
-- **U-Boot:** bumping the ebuild is enough. Flashing is always the human's decision.
+- **U-Boot:** bump the ebuild (stable releases only, no `-rc`) and `OPENSBI_PV` with it. Flashing is
+  always the human's decision: `vf2lt-flash-spi` backs up the flash, writes both parts and erases the
+  saved environment. Factory and mainline U-Boot keep it at the same offset (0xf0000), and saved
+  factory variables would override the new boot commands. Test a new version first with
+  `image/build/40-boottest.sh mainline efi auto` (and `direct auto`), where U-Boot must find the system
+  without help.
 - **Firmware:** sources are pinned to commits. After a bump run `pkgdev manifest` and compare the
   checksums with the source.
 

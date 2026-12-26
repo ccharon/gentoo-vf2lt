@@ -3,7 +3,7 @@
 
 EAPI=8
 
-OPENSBI_PV="1.8.1"
+OPENSBI_PV="1.9"
 inherit toolchain-funcs
 DESCRIPTION="Mainline U-Boot + OpenSBI for the VisionFive 2 Lite SPI flash"
 HOMEPAGE="https://docs.u-boot.org/en/latest/board/starfive/visionfive2.html"

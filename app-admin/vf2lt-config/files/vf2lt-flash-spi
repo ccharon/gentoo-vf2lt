@@ -1,18 +1,34 @@
 #!/bin/bash
 # OPTIONAL: write mainline U-Boot to the SPI flash. The flash is backed up first.
+# The saved environment is erased: factory and mainline U-Boot keep it in the same place, and saved
+# factory variables would make the new U-Boot run the old boot commands.
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "please run as root" >&2; exit 1; }
-d=/usr/share/vf2lt/u-boot; modprobe spi-cadence-quadspi 2>/dev/null || true; modprobe spi-nor 2>/dev/null || true
+die() { echo "Error: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "please run as root"
+d=${VF2LT_UBOOT:-/usr/share/vf2lt/u-boot}; spl=$d/u-boot-spl.bin.normal.out; itb=$d/u-boot.itb
+tr '\0' '\n' < /proc/device-tree/compatible | grep -qx 'starfive,visionfive-2-lite' || die "this is not a VisionFive 2 Lite"
+[ -s "$spl" ] && [ -s "$itb" ] || die "U-Boot files not found in $d (package sys-boot/u-boot-vf2lt)"
+grep -aq 'visionfive-2-lite' "$itb" || die "$itb has no device tree for this board"
+modprobe spi-cadence-quadspi 2>/dev/null || true; modprobe spi-nor 2>/dev/null || true; udevadm settle
+part() { sed -n "s/^\(mtd[0-9]*\):.*\"$1\"\$/\1/p" /proc/mtd; }
+mspl=$(part spl) menv=$(part uboot-env) mub=$(part uboot)
 cat /proc/mtd
-spl=$(sed -n 's/^\(mtd[0-9]*\):.*"spl"$/\1/p' /proc/mtd); ub=$(sed -n 's/^\(mtd[0-9]*\):.*"uboot"$/\1/p' /proc/mtd)
-[ -n "$spl" ] && [ -n "$ub" ] || { echo "SPI partitions spl/uboot not found" >&2; exit 1; }
-for x in "$spl:$d/u-boot-spl.bin.normal.out" "$ub:$d/u-boot.itb"; do
-  [ "$(cat /sys/class/mtd/${x%%:*}/size)" -ge "$(stat -c %s "${x#*:}")" ] || { echo "${x#*:} does not fit" >&2; exit 1; }
+[ -n "$mspl" ] && [ -n "$menv" ] && [ -n "$mub" ] || die "SPI partitions spl/uboot-env/uboot not found"
+fits() { [ "$(cat "/sys/class/mtd/$1/size")" -ge "$(stat -c %s "$2")" ] || die "$2 does not fit"; }
+fits "$mspl" "$spl"; fits "$mub" "$itb"
+
+b=/root/spi-backup-$(date +%Y%m%d-%H%M%S); mkdir -m 700 "$b"
+for p in "spl $mspl" "uboot-env $menv" "uboot $mub"; do
+  cat "/dev/${p#* }" > "$b/${p% *}.bin"; cmp "/dev/${p#* }" "$b/${p% *}.bin" || die "backup does not match the flash"
 done
-b=/root/spi-backup-$(date +%Y%m%d-%H%M%S); mkdir "$b"
-for m in "$spl" "$ub"; do cat "/dev/$m" > "$b/$m.bin"; done; sync
+sync
+strings -n 12 "$b/uboot.bin" | grep -m1 '^U-Boot 20' || true
 echo "Backup: $b (please copy it to another machine)"
-echo "A failed write leaves the board unbootable until it is reflashed over UART (BOOT button)."
-read -rp "Type FLASH to write: " a; [ "$a" = FLASH ] || exit 1
-flashcp -v "$d/u-boot-spl.bin.normal.out" "/dev/$spl"; flashcp -v "$d/u-boot.itb" "/dev/$ub"
-echo "Written and verified."
+echo "To go back: flashcp -v FILE.bin /dev/mtdX for each file, with the numbers shown above."
+echo "Do not cut the power now. A failed write leaves the board unbootable until it is"
+echo "reflashed over the serial port (UART boot mode)."
+read -rp "Type FLASH to write: " a; [ "$a" = FLASH ] || die "aborted, nothing was written"
+flashcp -v "$itb" "/dev/$mub"
+flash_erase "/dev/$menv" 0 0
+flashcp -v "$spl" "/dev/$mspl"
+echo "Written and verified. Reboot when ready."
