@@ -7,8 +7,8 @@ eselect profile set default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
 # only for building on the PC (not part of the image)
 cat > /etc/portage/make.conf.build <<M
 MAKEOPTS="-j12 -l22"
-EMERGE_DEFAULT_OPTS="--jobs=6 --load-average=22 --with-bdeps=y"
-FEATURES="buildpkg getbinpkg parallel-install -sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbox -userpriv -candy"
+EMERGE_DEFAULT_OPTS="--jobs=8 --load-average=20 --with-bdeps=y"
+FEATURES="buildpkg getbinpkg parallel-install -sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbox -userpriv -candy -merge-wait"
 PORTAGE_IONICE_COMMAND=""
 M
 grep -q make.conf.build /etc/portage/make.conf || echo 'source /etc/portage/make.conf.build' >> /etc/portage/make.conf

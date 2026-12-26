@@ -81,16 +81,18 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
 emaint sync -r gentoo
 V=7.3.12   # example
 E=/var/db/repos/gentoo/sys-kernel/gentoo-kernel/gentoo-kernel-$V.ebuild
-mkdir -p /var/tmp/k && ebuild "$E" fetch
-tar -xf /var/cache/distfiles/linux-$V.tar.xz -C /var/tmp/k      # compare the name with SRC_URI
-tools/vf2lt-patch-check sys-kernel/gentoo-kernel /var/tmp/k/linux-$V
+# The ebuild combines linux-7.3 + patch-7.3.x + the Gentoo patch set. Unpack without our patches:
+ebuild "$E" clean unpack
+S=/var/tmp/portage/sys-kernel/gentoo-kernel-$V/work
+for p in $S/patch-$V $S/linux-gentoo-patches-*/*.patch; do patch -d $S/linux-7.3 -p1 -s < "$p"; done
+tools/vf2lt-patch-check sys-kernel/gentoo-kernel $S/linux-7.3
 ```
 
 - `UPSTREAM`: delete the patch, move its row in `docs/patches.md` to "Done".
 - `CONFLICT`: look for a newer revision of the series (sources in `docs/patches.md`), otherwise port
   it by hand: put the kernel tree into git, apply the patches as commits, write them back with
   `git format-patch`. Keep the original `From:`; note your own change as `[vf2lt: ...]`.
-- The checker does not know the Gentoo patch set. Only `ebuild "$E" clean prepare` is conclusive.
+- Finally run `ebuild "$E" clean prepare`; it applies everything the way the real build does.
 
 Then `emerge -1 =sys-kernel/gentoo-kernel-$V` and check **before** rebooting:
 
