@@ -1,7 +1,9 @@
 #!/bin/bash
 # riscv64 container: install the Portage configuration (build variant of the target configuration)
 set -e
+rm -rf /etc/portage/package.*
 cp -r /cfg/etc/portage/. /etc/portage/
+mkdir -p /etc/kernel; cp -r /cfg/etc/kernel/. /etc/kernel/  # config.d is merged into the kernel config
 mkdir -p /var/db/repos/vf2lt && cp -rT /overlay /var/db/repos/vf2lt
 eselect profile set default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
 # only for building on the PC (not part of the image)

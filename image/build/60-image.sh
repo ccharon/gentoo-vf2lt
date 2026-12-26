@@ -1,5 +1,5 @@
 #!/bin/bash
-# amd64 container (as root): turn the target tree /target into a bootable GPT image /out/$1
+# amd64 container (as root, needs CAP_SYS_ADMIN for a bind mount): turn the target tree /target into a bootable GPT image /out/$1
 set -e
 . /ids; I=/out/$1; T=/target; rm -f "$I"
 BOOT=$((512*1024*1024)); USED=$(du -sxB1 --exclude=$T/boot $T | cut -f1)
@@ -11,8 +11,9 @@ sgdisk -a 2048 -n 1:4096:+2M -t 1:2E54B353-1271-4842-806F-E436D6AF6985 -c 1:spl 
   -n 4:0:+$((RSZ/1048576))M -t 4:8300 -c 4:root -u 4:$ROOT_PARTUUID "$I" >/dev/null
 export MTOOLS_SKIP_CHECK=1; F=/out/.p3; R=/out/.p4; rm -f $F $R
 truncate -s $BOOT $F; mkfs.vfat -F32 -n BOOT $F >/dev/null; mcopy -s -i $F $T/boot/* ::
-truncate -s $RSZ $R; mkdir -p /empty; mv $T/boot /target-boot.tmp 2>/dev/null || true
-mkdir -p $T/boot; mkfs.ext4 -q -L gentoo -d $T $R; e2fsck -fn $R >/dev/null
+# /boot is its own partition: hide its content from the root file system while that is written
+truncate -s $RSZ $R; mkdir /empty; mount --bind /empty $T/boot
+mkfs.ext4 -q -L gentoo -d $T $R; umount $T/boot; e2fsck -fn $R >/dev/null
 U=$T/usr/share/vf2lt/u-boot
 dd if=$U/u-boot-spl.bin.normal.out of="$I" bs=512 seek=4096 conv=notrunc status=none
 dd if=$U/u-boot.itb of="$I" bs=512 seek=8192 conv=notrunc status=none
