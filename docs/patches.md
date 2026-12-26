@@ -29,6 +29,7 @@ latest revision.
 | 0055 | Lite DT: Wi-Fi reset/`mmc-pwrseq`, HDMI audio | **local**, untested on the board | upstream DT has Wi-Fi |
 | 0056 | `riscv_alternative_fix_offsets` with the 7.3 prototype | **local** | from 7.4 on |
 | 0057 | Wi-Fi: cfg80211 key API with `bool pairwise` | **local** | the series needs `enum nl80211_key_type` |
+| 0058 | HDMI: reject modes above 297 MHz (4K60: not specified, no scrambling in the driver) | **local** | the bridge driver limits or supports it itself |
 
 0043/0044 are backports; review 0042 and 0048 whenever that series is updated.
 

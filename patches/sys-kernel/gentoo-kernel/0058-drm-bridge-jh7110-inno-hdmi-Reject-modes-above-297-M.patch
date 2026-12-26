@@ -1,0 +1,26 @@
+From: vf2lt <vf2lt@localhost>
+Subject: [PATCH] drm/bridge: jh7110-inno-hdmi: Reject modes above 297 MHz
+
+[vf2lt: local] The pre-PLL table contains 594 MHz, so 4K at 60 Hz is
+offered and preferred on many 4K monitors. The HDMI output is specified
+for 4K at 30 Hz and the bridge driver has no scrambling support, so the
+screen would stay black. Reject such modes.
+---
+diff --git a/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c b/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
+index 33d9fd3..1dd131f 100644
+--- a/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
++++ b/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
+@@ -51,6 +51,13 @@ inno_hdmi_starfive_mode_valid(struct device *dev,
+ 	unsigned long pixelclk = mode->clock * 1000;
+ 	long rounded;
+ 
++	/*
++	 * The output is specified for 4K at 30 Hz. Rates above 340 MHz also need
++	 * scrambling, which the bridge driver does not implement.
++	 */
++	if (mode->clock > 297000)
++		return MODE_CLOCK_HIGH;
++
+ 	/*
+ 	 * The PHY can only generate the discrete set of pixel clocks described
+ 	 * by its pre-PLL table, and clk_round_rate() fails for anything else.
