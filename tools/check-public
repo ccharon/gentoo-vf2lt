@@ -6,8 +6,9 @@
 #         check-public --all      -> alle versionierten Dateien und die ganze Historie
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
-bad=0; hit() { echo "GESPERRT: $1" >&2; bad=1; }
-terms=$(mktemp); trap 'rm -f "$terms"' EXIT
+terms=$(mktemp); found=$(mktemp); trap 'rm -f "$terms" "$found"' EXIT
+# Funde in eine Datei: scan laeuft in Pipelines, Variablen gingen dort verloren
+hit() { echo "GESPERRT: $1" >&2; echo x >> "$found"; }
 { cat "$(git rev-parse --git-path info/private-terms)" 2>/dev/null
   git config --global user.email; git config --global user.name; echo "/home/$(id -un)/"
   h=$(uname -n); [ ${#h} -ge 5 ] && [ "$h" != vf2lt ] && [ "$h" != localhost ] && echo "$h"
@@ -29,4 +30,5 @@ if [ "${1:-}" = --all ]; then
 else
   git var GIT_AUTHOR_IDENT | grep -q 'noreply' || hit "Commit-Identitaet ist keine noreply-Adresse"
 fi
-[ $bad = 0 ] && echo "check-public: sauber"; exit $bad
+[ -s "$found" ] && exit 1
+echo "check-public: sauber"
