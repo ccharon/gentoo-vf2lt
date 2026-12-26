@@ -1,6 +1,6 @@
 #!/bin/bash
-# Laeuft im amd64-Gentoo-Container: baut den riscv64-Crosscompiler (gleiche GCC-Version wie stage3)
-# und verpackt ihn verschiebbar nach /xtools.
+# Runs in the amd64 Gentoo container: builds the riscv64 cross compiler (same GCC version as the stage3)
+# and packs it relocatably into /xtools.
 set -euo pipefail
 mkdir -p /var/db/repos/gentoo
 [ -f /var/db/repos/gentoo/profiles/repo_name ] || tar -xf /dl/gentoo-latest.tar.xz -C /var/db/repos/gentoo --strip-components=1
@@ -17,6 +17,6 @@ echo 'masters = gentoo' > /var/db/repos/crossdev/metadata/layout.conf
 printf '[crossdev]\nlocation = /var/db/repos/crossdev\npriority = 10\nmasters = gentoo\nauto-sync = no\n' > /etc/portage/repos.conf/crossdev.conf
 mkdir -p /etc/portage/package.accept_keywords
 echo 'cross-riscv64-unknown-linux-gnu/* **' > /etc/portage/package.accept_keywords/zz-vf2lt-cross
-# exakt die Versionen der stage3 (ABI/Header-Gleichheit)
+# exactly the stage3 versions (identical ABI and headers)
 crossdev -t riscv64-unknown-linux-gnu --b '~2.47' --g '~16.2.1_p20261212' --l '~2.43' --portage --quiet-build=y
 riscv64-unknown-linux-gnu-gcc -v

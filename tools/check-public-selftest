@@ -1,14 +1,14 @@
 #!/bin/bash
-# Selbsttest: die Sperre muss Funde mit Exitcode 1 abweisen
+# Self-test: the guard must reject findings with exit code 1
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 2
-[ -z "$(git diff --cached --name-only)" ] || { echo "Index ist nicht leer" >&2; exit 2; }
+[ -z "$(git diff --cached --name-only)" ] || { echo "index is not empty" >&2; exit 2; }
 rc=0
-t() { printf "%s\n" "$2" > "$1"; git add -f "$1"; if tools/check-public >/dev/null 2>&1; then echo "DURCHGERUTSCHT: $1"; rc=1; else echo "abgewiesen: $1"; fi; git rm -qf --cached "$1"; rm -f "$1"; }
-t zz-psk.txt "psk""=geheim123"
-t zz-pfad.txt "/home/$(id -un)/x"
+t() { printf "%s\n" "$2" > "$1"; git add -f "$1"; if tools/check-public >/dev/null 2>&1; then echo "SLIPPED THROUGH: $1"; rc=1; else echo "rejected: $1"; fi; git rm -qf --cached "$1"; rm -f "$1"; }
+t zz-psk.txt "psk""=secret123"
+t zz-path.txt "/home/$(id -un)/x"
 t zz-key.txt "-----BEGIN OPENSSH ""PRIVATE KEY-----"
 t zz-token.txt "ghp""_abcdefghijklmnopqrstuvwxyz0123456789"
 t zz-hash.txt "root:$""6$""abcdefgh$""xyz:1::"
-t zz.nmconnection "harmlos"
+t zz.nmconnection "harmless"
 exit $rc

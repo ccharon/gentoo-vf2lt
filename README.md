@@ -1,13 +1,13 @@
 # gentoo-vf2lt
 
-Gentoo für das StarFive VisionFive 2 Lite (JH7110S): Portage-Overlay, Kernel- und Mesa-Patches,
-Portage-Konfiguration und Skripte für den Imagebau.
+Gentoo for the StarFive VisionFive 2 Lite (JH7110S): Portage overlay, kernel and Mesa patches,
+Portage configuration and the scripts used to build the image.
 
-- Pflege und Aktualisierung: [AGENTS.md](AGENTS.md)
-- Patches mit Herkunft: [docs/patches.md](docs/patches.md)
-- Getesteter Stand: [docs/stand.md](docs/stand.md)
+- Maintenance and updates: [AGENTS.md](AGENTS.md)
+- Patches and their origin: [docs/patches.md](docs/patches.md)
+- Tested state: [docs/status.md](docs/status.md)
 
-Als Overlay einbinden (`/etc/portage/repos.conf/vf2lt.conf`):
+To use it as an overlay (`/etc/portage/repos.conf/vf2lt.conf`):
 
     [vf2lt]
     location = /var/db/repos/vf2lt
@@ -15,4 +15,4 @@ Als Overlay einbinden (`/etc/portage/repos.conf/vf2lt.conf`):
 
     ln -s /var/db/repos/vf2lt/patches /etc/portage/patches
 
-Eigene Dateien stehen unter GPL-2; Patches unter der Lizenz des jeweiligen Projekts.
+Our own files are GPL-2; patches carry the license of the project they apply to.

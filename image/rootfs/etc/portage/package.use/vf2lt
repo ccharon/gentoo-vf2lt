@@ -1,18 +1,16 @@
-# Kernel: /boot ist die FAT-Partition fuer U-Boot, Treiber zum Booten sind fest eingebaut
+# Boot: U-Boot -> systemd-boot -> UKI; boot-critical drivers are built in, no initramfs
+sys-apps/systemd boot ukify
 sys-kernel/gentoo-kernel -initramfs
 sys-kernel/installkernel systemd systemd-boot uki ukify -dracut -grub
-# Grafik: Vulkan-Treiber fuer die PowerVR-GPU, OpenGL darueber mit Zink, Softwarefallback llvmpipe
+# Graphics: Vulkan driver for the PowerVR GPU, OpenGL on top through Zink, llvmpipe as fallback
 media-libs/mesa vulkan llvm wayland zink
-# schlank
-kde-plasma/plasma-workspace -appstream -flatpak
-net-misc/networkmanager -modemmanager -bluetooth -ppp wifi tools
-media-video/pipewire sound-server
-# Boot: U-Boot -> systemd-boot -> UKI
-sys-apps/systemd boot ukify
-# nur die Wayland-Sitzung, kein kwin-x11
-# wird vom Datei-/Druckdialog des Portals verlangt
-dev-qt/qtbase cups
-# nur Wayland: SDDM-Greeter laeuft direkt in KWin, keine X11-Sitzung
+# Wayland only: the SDDM greeter runs directly on KWin, no X11 session
 kde-plasma/plasma-login-sessions wayland -X
 gui-apps/sddm systemd -elogind
 gui-apps/sddm-gentoo-config kwin systemd
+# keep it small
+kde-plasma/plasma-workspace -appstream -flatpak
+net-misc/networkmanager -modemmanager -bluetooth -ppp wifi tools
+media-video/pipewire sound-server
+# required by the file/print dialog of the portal
+dev-qt/qtbase cups

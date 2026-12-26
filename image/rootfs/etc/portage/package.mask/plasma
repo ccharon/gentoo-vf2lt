@@ -1,3 +1,3 @@
-# 6.8 ist fuer riscv erst teilweise freigegeben; bis dahin einheitlich 6.7
+# 6.8 is only partially keyworded for riscv; stay on 6.7 until it is complete
 >=kde-plasma/plasma-activities-6.8
 >=kde-plasma/libplasma-6.8

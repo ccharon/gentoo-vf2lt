@@ -1,5 +1,5 @@
 export CROSS_COMPILE=riscv64-linux-gnu-; cp -r /ref/sf-uboot /tmp/v; cd /tmp/v
-# main.c enthaelt boardspezifische Registerzugriffe -> Upstream-Fassung fuer QEMU
+# main.c contains board-specific register accesses -> use the upstream version for QEMU
 cp /build/main-upstream.c common/main.c
 make -s qemu-riscv64_smode_defconfig
 for o in CMD_SYSBOOT CMD_BOOTEFI CMD_NVME NVME NVME_PCI CMD_FAT CMD_GPT CMD_PART CMD_FS_GENERIC CMD_EFIDEBUG CMD_PCI CMD_EXT4; do echo CONFIG_$o=y >> .config; done

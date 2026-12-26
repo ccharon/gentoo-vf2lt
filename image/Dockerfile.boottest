@@ -1,0 +1,2 @@
+FROM vf2lt/kbuild
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends systemd-ukify python3-pefile >/dev/null && cd /opt && dpkg --add-architecture riscv64 && apt-get update -qq && apt-get download systemd-boot-efi:riscv64 >/dev/null && dpkg -x systemd-boot-efi*riscv64.deb /opt/sdb && find /opt/sdb -name '*.efi*'

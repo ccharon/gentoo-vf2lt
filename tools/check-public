@@ -1,34 +1,34 @@
 #!/bin/bash
-# Sperrt Commits/Pushes mit persoenlichen Daten oder Geheimnissen.
-# Persoenliche Suchbegriffe stehen NICHT hier, sondern lokal in .git/info/private-terms
-# (eine Zeichenkette pro Zeile); Benutzer-, Rechnername und Git-Mailadresse kommen automatisch dazu.
-# Aufruf: check-public            -> vorgemerkte Dateien (pre-commit)
-#         check-public --all      -> alle versionierten Dateien und die ganze Historie
+# Block commits/pushes that contain personal data or secrets.
+# Personal search terms do NOT live here but locally in .git/info/private-terms
+# (one string per line); user name, host name and git mail address are added automatically.
+# Usage: check-public            -> staged files (pre-commit)
+#        check-public --all      -> all tracked files and the whole history
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
 terms=$(mktemp); found=$(mktemp); trap 'rm -f "$terms" "$found"' EXIT
-# Funde in eine Datei: scan laeuft in Pipelines, Variablen gingen dort verloren
-hit() { echo "GESPERRT: $1" >&2; echo x >> "$found"; }
+# Record findings in a file: scan runs in pipelines, where variables would be lost
+hit() { echo "BLOCKED: $1" >&2; echo x >> "$found"; }
 { cat "$(git rev-parse --git-path info/private-terms)" 2>/dev/null
   git config --global user.email; git config --global user.name; echo "/home/$(id -un)/"
   h=$(uname -n); [ ${#h} -ge 5 ] && [ "$h" != vf2lt ] && [ "$h" != localhost ] && echo "$h"
 } 2>/dev/null | grep -v '^[[:space:]]*$' | sort -u > "$terms"
 secrets='-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|\$(6|y|2b|5|1)\$[A-Za-z0-9./]{4,}|^[[:space:]]*(psk|wpa-psk|wep-key0|password|passwd)[[:space:]]*=[[:space:]]*[^[:space:]$]'
-scan() { # $1 = Beschreibung, Text auf stdin
+scan() { # $1 = description, text on stdin
   local t; t=$(mktemp); cat > "$t"
-  grep -qiaFf "$terms" "$t" && hit "$1: persoenlicher Begriff"
-  grep -qaE -e "$secrets" "$t" && hit "$1: moegliches Geheimnis"
+  grep -qiaFf "$terms" "$t" && hit "$1: personal term"
+  grep -qaE -e "$secrets" "$t" && hit "$1: possible secret"
   rm -f "$t"; }
 if [ "${1:-}" = --all ]; then files=$(git ls-files); ref=HEAD; else files=$(git diff --cached --name-only --diff-filter=ACMR); ref=; fi
 while IFS= read -r f; do [ -n "$f" ] || continue
-  case "$f" in *.jpg|*.jpeg|*.png|*.heic|*.img|*.zst|*.xz|*.gz|*.bin|*.key|*.pem|*.nmconnection|*shadow*|*machine-id|*ssh_host_*) hit "$f: Dateityp nicht erlaubt";; esac
-  echo "$f" | scan "Dateiname $f"; git show "$ref:$f" | scan "$f"
+  case "$f" in *.jpg|*.jpeg|*.png|*.heic|*.img|*.zst|*.xz|*.gz|*.bin|*.key|*.pem|*.nmconnection|*shadow*|*machine-id|*ssh_host_*) hit "$f: file type not allowed";; esac
+  echo "$f" | scan "file name $f"; git show "$ref:$f" | scan "$f"
 done <<< "$files"
 if [ "${1:-}" = --all ]; then
-  git log --all -p --format='%an <%ae> %cn <%ce>%n%B' | scan "Historie"
-  git log --all --format='%ae%n%ce' | sort -u | grep -v 'noreply' | grep -q . && hit "Commit-Mailadresse ist keine noreply-Adresse"
+  git log --all -p --format='%an <%ae> %cn <%ce>%n%B' | scan "history"
+  git log --all --format='%ae%n%ce' | sort -u | grep -v 'noreply' | grep -q . && hit "a commit mail address is not a noreply address"
 else
-  git var GIT_AUTHOR_IDENT | grep -q 'noreply' || hit "Commit-Identitaet ist keine noreply-Adresse"
+  git var GIT_AUTHOR_IDENT | grep -q 'noreply' || hit "the commit identity is not a noreply address"
 fi
 [ -s "$found" ] && exit 1
-echo "check-public: sauber"
+echo "check-public: clean"

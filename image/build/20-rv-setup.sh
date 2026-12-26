@@ -1,10 +1,10 @@
 #!/bin/bash
-# riscv64-Container: Portage-Konfiguration einspielen (Build-Variante der Ziel-Konfiguration)
+# riscv64 container: install the Portage configuration (build variant of the target configuration)
 set -e
 cp -r /cfg/etc/portage/. /etc/portage/
 mkdir -p /var/db/repos/vf2lt && cp -rT /overlay /var/db/repos/vf2lt
 eselect profile set default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
-# nur fuer den Bau auf dem PC (nicht ins Image)
+# only for building on the PC (not part of the image)
 cat > /etc/portage/make.conf.build <<M
 MAKEOPTS="-j12 -l22"
 EMERGE_DEFAULT_OPTS="--jobs=5 --load-average=22 --with-bdeps=y"

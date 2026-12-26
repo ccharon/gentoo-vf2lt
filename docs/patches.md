@@ -1,62 +1,60 @@
-# Patch-Inventar
+# Patch inventory
 
-Stand: 2026-12-26, Basis `gentoo-kernel-7.3.11`, `mesa-26.3.2`.
-OPV = <https://github.com/Opvolger/linux-drm-jh7110>, Commit `e01f3244f21c` (dort `linux-7.4-patches/`
-und `mesa/patches-26.3.0/`; ausführliche README zu Fehlerbildern). Mailinglisten-Serien über
-`https://lore.kernel.org/all/<Message-ID>/` oder patchwork.kernel.org suchen; `b4 am <Message-ID>`
-holt die neueste Fassung.
+As of 2026-12-26, based on `gentoo-kernel-7.3.11` and `mesa-26.3.2`.
+OPV = <https://github.com/Opvolger/linux-drm-jh7110>, commit `e01f3244f21c` (directories
+`linux-7.4-patches/` and `mesa/patches-26.3.0/`; its README documents many failure modes). Find mailing
+list series at `https://lore.kernel.org/all/<Message-ID>/`; `b4 am <Message-ID>` fetches the
+latest revision.
 
 ## Kernel (`patches/sys-kernel/gentoo-kernel`)
 
-| Nr. | Zweck | Quelle | Entfällt, wenn |
+| No. | Purpose | Source | Drop when |
 |---|---|---|---|
-| 0001 | VOUT-Pixeltakt darf die PLL-Rate ändern | Mainline-Commit `af384d6e0573` | in 7.3.y zurückportiert |
-| 0002–0006 | HDMI-PHY (Innosilicon JH7110) | Serie v8, `20261124-jh7110-inno-hdmi-phy-v8-0-5e3008122cba@samsung.com` | Serie in der genutzten Reihe |
-| 0007–0010 | RTC-Treiber samt DT | Serie v4, `20261219155654.97927-2-oo.hehir@gmail.com` | dito |
-| 0011 | Status-LED bleibt an | `20261106184055.3891621-1-oo.hehir@gmail.com` | dito |
-| 0012–0014 | WLAN-Treiber AIC8800D80 (SDIO) | linux-wireless v6, `6aa3bcf088f409c6d9f35dade3205d0bd62419df.1797474519.git.yanli.yang@bedmex.com` | dito |
-| 0015 | DC-IRQ erst nach vblank-Init | `20261214082902.2496948-1-yuanfuxie@stu.pku.edu.cn` | dito |
-| 0016, 0049–0051 | Erratum XPbmtUC: ungecachte Zuordnungen für nicht kohärenten DMA | OPV 0025–0028 | Mainline |
-| 0017–0025 | PowerVR: BXE-4-32 zulassen, Takte/Reset, Stabilität | OPV 0030–0038 | Mainline |
-| 0026 | dw-axi-dmac: Logflut unterdrücken | OPV 0039 | Mainline |
-| 0027, 0053, 0054 | HDMI-Ton | OPV 0040–0042 | Mainline |
-| 0028 | GPU: Geometrie wartet nicht auf Fragment-Job | OPV 0044 | Mainline |
-| 0029 | DC8200: Hochskalieren auf der Primärebene | OPV 0045 | Mainline |
-| 0030–0041, 0043–0047 | HDMI-Controller, VOUT-/HDMI-Subsystem, DT | Serie v9, `20261202-jh7110-clean-send-v9-1-6e546abf0ee8@samsung.com` | Serie in der genutzten Reihe |
-| 0052 | GPU-Knoten im DT | OPV 0029 | Mainline |
-| 0042 | legt `drivers/soc/starfive` an, fehlt in 7.3 | **eigen** | zusammen mit 0043/0044 |
-| 0048 | `supported_hdmi_ver` entfernt, API fehlt in 7.3 | **eigen** | ab 7.4 |
-| 0055 | Lite-DT: WLAN-Reset/`mmc-pwrseq`, HDMI-Ton | **eigen**, auf dem Board noch ungeprüft | Upstream-DT mit WLAN |
-| 0056 | `riscv_alternative_fix_offsets` mit 7.3-Signatur | **eigen** | ab 7.4 |
-| 0057 | WLAN: cfg80211-Schlüssel-API mit `bool pairwise` | **eigen** | wenn die Reihe `enum nl80211_key_type` verlangt |
+| 0001 | VOUT pixel clock may change the PLL rate | mainline commit `af384d6e0573` | backported to 7.3.y |
+| 0002–0006 | HDMI PHY (Innosilicon JH7110) | series v8, `20261124-jh7110-inno-hdmi-phy-v8-0-5e3008122cba@samsung.com` | in the kernel series used |
+| 0007–0010 | RTC driver and DT node | series v4, `20261219155654.97927-2-oo.hehir@gmail.com` | same |
+| 0011 | keep the status LED on | `20261106184055.3891621-1-oo.hehir@gmail.com` | same |
+| 0012–0014 | AIC8800D80 Wi-Fi driver (SDIO) | linux-wireless v6, `6aa3bcf088f409c6d9f35dade3205d0bd62419df.1797474519.git.yanli.yang@bedmex.com` | same |
+| 0015 | request the DC IRQ after vblank init | `20261214082902.2496948-1-yuanfuxie@stu.pku.edu.cn` | same |
+| 0016, 0049–0051 | XPbmtUC erratum: uncached mappings for non-coherent DMA | OPV 0025–0028 | mainline |
+| 0017–0025 | PowerVR: allow BXE-4-32, clocks/reset, stability | OPV 0030–0038 | mainline |
+| 0026 | dw-axi-dmac: stop log flooding | OPV 0039 | mainline |
+| 0027, 0053, 0054 | HDMI audio | OPV 0040–0042 | mainline |
+| 0028 | GPU: geometry does not wait for the fragment job | OPV 0044 | mainline |
+| 0029 | DC8200: upscaling on the primary plane | OPV 0045 | mainline |
+| 0030–0041, 0043–0047 | HDMI controller, VOUT/HDMI subsystem, DT | series v9, `20261202-jh7110-clean-send-v9-1-6e546abf0ee8@samsung.com` | in the kernel series used |
+| 0052 | GPU node in the DT | OPV 0029 | mainline |
+| 0042 | creates `drivers/soc/starfive`, absent in 7.3 | **local** | together with 0043/0044 |
+| 0048 | drops `supported_hdmi_ver`, API absent in 7.3 | **local** | from 7.4 on |
+| 0055 | Lite DT: Wi-Fi reset/`mmc-pwrseq`, HDMI audio | **local**, untested on the board | upstream DT has Wi-Fi |
+| 0056 | `riscv_alternative_fix_offsets` with the 7.3 prototype | **local** | from 7.4 on |
+| 0057 | Wi-Fi: cfg80211 key API with `bool pairwise` | **local** | the series needs `enum nl80211_key_type` |
 
-0043/0044 sind Rückportierungen; beim Aktualisieren der Serie 0042 und 0048 mit prüfen.
+0043/0044 are backports; review 0042 and 0048 whenever that series is updated.
 
-Bewusst **nicht** übernommen:
-- OPV 0043 (GPU mit 594 MHz): für den JH7110S nicht abgesichert.
-- OPV 0011/0019 (`supported_hdmi_ver` u. a.): setzt neuere APIs voraus.
-- verisilicon-Fixes v3, Blend- und Modifier-Patches: in 7.3.11 bereits enthalten.
-- `sifive_ccache: skip disabled nodes`: betrifft dieses Board nicht.
+Deliberately **not** included:
+- OPV 0043 (GPU at 594 MHz): not validated for the JH7110S.
+- OPV 0011/0019 (`supported_hdmi_ver` and related): depend on newer APIs.
+- verisilicon fixes v3, blend and modifier patches: already in 7.3.11.
+- `sifive_ccache: skip disabled nodes`: does not affect this board.
 
-## Mesa (`patches/media-libs/mesa`)
+## Mesa (`patches/media-libs/mesa`), all from OPV
 
-| Nr. | Zweck | Pflicht |
+| No. | Purpose | Required |
 |---|---|---|
-| 0001 | kmsro-Eintrag für `verisilicon-dc` | ja |
-| 0002 | Render-Target-Datensätze teilen | nein |
-| 0003 | doppelte Freigabe beim Dynamic Rendering | empfohlen |
-| 0004 | SPM-Puffer wiederverwenden | nein |
-| 0005 | skalierte 8/16-Bit-Vertexformate | empfohlen (Zink) |
-| 0006 | größere Start-Freelist (64 MiB) | nein |
-| 0007 | Schalter `PVR_NO_ROBUST_BUFFER_ACCESS` (nicht gesetzt) | nein |
-
-Alle aus OPV `mesa/patches-26.3.0`.
+| 0001 | kmsro entry for `verisilicon-dc` | yes |
+| 0002 | share render target datasets | no |
+| 0003 | double free with dynamic rendering | recommended |
+| 0004 | reuse the SPM scratch buffer | no |
+| 0005 | scaled 8/16-bit vertex formats | recommended (Zink) |
+| 0006 | larger initial free list (64 MiB) | no |
+| 0007 | `PVR_NO_ROBUST_BUFFER_ACCESS` switch (not set) | no |
 
 ## KWin
 
-Kein Patch nötig. OPV führt für 6.3.6 „check supported blend mode“; `kwin-6.7.6` prüft das bereits
-(`drm_pipeline.cpp`, `hasEnum(PreMultiplied)`). Notausgang bei schwarzem Bild: `KWIN_DRM_NO_AMS=1`.
+No patch needed. OPV carries "check supported blend mode" for 6.3.6; `kwin-6.7.6` already checks it
+(`drm_pipeline.cpp`, `hasEnum(PreMultiplied)`). Escape hatch for a black screen: `KWIN_DRM_NO_AMS=1`.
 
-## Erledigt
+## Done
 
-(Hier entfernte Patches mit Datum und der Version eintragen, die sie enthält.)
+(List removed patches here with the date and the version that contains them.)

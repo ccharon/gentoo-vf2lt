@@ -39,6 +39,6 @@ src_install() {
 }
 
 pkg_postinst() {
-	elog "U-Boot liegt in ${EROOT}/usr/share/vf2lt/u-boot. In den SPI-Flash wird es NICHT"
-	elog "automatisch geschrieben; dafuer bewusst 'vf2lt-flash-spi' aufrufen."
+	elog "U-Boot was installed to ${EROOT}/usr/share/vf2lt/u-boot. It is NOT written to the"
+	elog "SPI flash automatically; run 'vf2lt-flash-spi' deliberately to do that."
 }

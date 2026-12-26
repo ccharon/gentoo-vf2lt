@@ -1,6 +1,6 @@
 #!/bin/sh
-# kernel-install: Device-Tree des VisionFive 2 Lite fuer ukify bereitstellen (vor 60-ukify)
+# kernel-install: provide the VisionFive 2 Lite device tree for ukify (runs before 60-ukify)
 [ "$1" = add ] || exit 0
 dtb="/lib/modules/$2/dtb/starfive/jh7110-starfive-visionfive-2-lite.dtb"
-[ -f "$dtb" ] || { echo "vf2lt: $dtb fehlt" >&2; exit 1; }
+[ -f "$dtb" ] || { echo "vf2lt: $dtb is missing" >&2; exit 1; }
 install -D -m644 "$dtb" /var/lib/vf2lt/board.dtb

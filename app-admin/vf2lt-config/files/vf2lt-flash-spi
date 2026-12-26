@@ -1,18 +1,18 @@
 #!/bin/bash
-# OPTIONAL: Mainline-U-Boot in den SPI-Flash schreiben. Vorher wird der Flash gesichert.
+# OPTIONAL: write mainline U-Boot to the SPI flash. The flash is backed up first.
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "bitte als root" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "please run as root" >&2; exit 1; }
 d=/usr/share/vf2lt/u-boot; modprobe spi-cadence-quadspi 2>/dev/null || true; modprobe spi-nor 2>/dev/null || true
 cat /proc/mtd
 spl=$(sed -n 's/^\(mtd[0-9]*\):.*"spl"$/\1/p' /proc/mtd); ub=$(sed -n 's/^\(mtd[0-9]*\):.*"uboot"$/\1/p' /proc/mtd)
-[ -n "$spl" ] && [ -n "$ub" ] || { echo "SPI-Partitionen spl/uboot nicht gefunden" >&2; exit 1; }
+[ -n "$spl" ] && [ -n "$ub" ] || { echo "SPI partitions spl/uboot not found" >&2; exit 1; }
 for x in "$spl:$d/u-boot-spl.bin.normal.out" "$ub:$d/u-boot.itb"; do
-  [ "$(cat /sys/class/mtd/${x%%:*}/size)" -ge "$(stat -c %s "${x#*:}")" ] || { echo "${x#*:} passt nicht" >&2; exit 1; }
+  [ "$(cat /sys/class/mtd/${x%%:*}/size)" -ge "$(stat -c %s "${x#*:}")" ] || { echo "${x#*:} does not fit" >&2; exit 1; }
 done
-b=/root/spi-sicherung-$(date +%Y%m%d-%H%M%S); mkdir "$b"
+b=/root/spi-backup-$(date +%Y%m%d-%H%M%S); mkdir "$b"
 for m in "$spl" "$ub"; do cat "/dev/$m" > "$b/$m.bin"; done; sync
-echo "Sicherung: $b (bitte auf einen anderen Rechner kopieren)"
-echo "Ein Fehlschlag macht das Board unstartbar, bis es per UART (BOOT-Taste) neu beschrieben wird."
-read -rp "Zum Schreiben FLASH eingeben: " a; [ "$a" = FLASH ] || exit 1
+echo "Backup: $b (please copy it to another machine)"
+echo "A failed write leaves the board unbootable until it is reflashed over UART (BOOT button)."
+read -rp "Type FLASH to write: " a; [ "$a" = FLASH ] || exit 1
 flashcp -v "$d/u-boot-spl.bin.normal.out" "/dev/$spl"; flashcp -v "$d/u-boot.itb" "/dev/$ub"
-echo "Geschrieben und geprueft."
+echo "Written and verified."

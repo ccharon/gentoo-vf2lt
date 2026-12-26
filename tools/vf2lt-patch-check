@@ -1,22 +1,22 @@
 #!/bin/bash
-# Prueft, ob die Overlay-Patches auf einen Quellbaum passen. Der Baum wird NICHT veraendert.
-# Aufruf: vf2lt-patch-check <kategorie/paket> <entpackter Quellbaum>
-#   OK        passt
-#   ENTHALTEN steckt schon im Quellbaum (Patch loeschen, docs/patches.md anpassen)
-#   KONFLIKT  muss neu portiert werden
+# Check whether the overlay patches apply to a source tree. The tree is NOT modified.
+# Usage: vf2lt-patch-check <category/package> <unpacked source tree>
+#   OK        applies
+#   UPSTREAM  already in the source tree (delete the patch, update docs/patches.md)
+#   CONFLICT  needs to be ported again
 set -euo pipefail
 repo=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
-dir=$repo/patches/${1:?kategorie/paket fehlt}; src=$(readlink -f "${2:?Quellbaum fehlt}")
-[ -d "$dir" ] || { echo "keine Patches: $dir" >&2; exit 2; }
+dir=$repo/patches/${1:?category/package missing}; src=$(readlink -f "${2:?source tree missing}")
+[ -d "$dir" ] || { echo "no patches: $dir" >&2; exit 2; }
 work=$(mktemp -d -p "${TMPDIR:-/var/tmp}"); trap 'rm -rf "$work"' EXIT
-# nur die beruehrten Dateien kopieren, der Kernelbaum ist gross
+# copy only the touched files, the kernel tree is large
 sed -n 's,^\(---\|+++\) [ab]/\([^\t]*\).*,\2,p' "$dir"/*.patch | sort -u | while read -r f; do
   [ -f "$src/$f" ] && install -D -m644 "$src/$f" "$work/$f"; done || true
 rc=0
 for p in "$dir"/*.patch; do
   if patch -d "$work" -p1 -N -s --dry-run -i "$p" >/dev/null 2>&1; then
     patch -d "$work" -p1 -N -s -i "$p" >/dev/null; echo "OK        ${p##*/}"
-  elif patch -d "$work" -p1 -R -s -f --dry-run -i "$p" >/dev/null 2>&1; then echo "ENTHALTEN ${p##*/}"; rc=1
-  else echo "KONFLIKT  ${p##*/}"; rc=1; fi
+  elif patch -d "$work" -p1 -R -s -f --dry-run -i "$p" >/dev/null 2>&1; then echo "UPSTREAM  ${p##*/}"; rc=1
+  else echo "CONFLICT  ${p##*/}"; rc=1; fi
 done
 exit $rc

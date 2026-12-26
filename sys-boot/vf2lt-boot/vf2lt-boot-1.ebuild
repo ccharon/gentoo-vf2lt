@@ -36,6 +36,6 @@ src_install() {
 
 pkg_postinst() {
 	if [[ -d ${EROOT}/boot ]]; then
-		cp "${EROOT}"/usr/share/vf2lt/boot/{boot.scr,vf2_uEnv.txt} "${EROOT}/boot/" || ewarn "/boot nicht beschreibbar"
+		cp "${EROOT}"/usr/share/vf2lt/boot/{boot.scr,vf2_uEnv.txt} "${EROOT}/boot/" || ewarn "/boot is not writable"
 	fi
 }

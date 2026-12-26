@@ -18,7 +18,7 @@ RESTRICT="mirror bindist"
 src_unpack() { :; }
 
 src_install() {
-	# Pfad des Mainline-Treibers (wifi: aic, v6)
+	# Path expected by the upstream driver submission (wifi: aic, v6)
 	insinto /lib/firmware/aic/aic8800d80
 	newins "${DISTDIR}/${P}-fmacfw_8800d80_u02.bin" fmacfw_8800d80_u02.bin
 	newins "${DISTDIR}/${P}-aic_userconfig_8800d80.txt" aic_userconfig_8800d80.txt

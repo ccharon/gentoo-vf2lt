@@ -1,5 +1,5 @@
 #!/bin/bash
-# Root-Partition (letzte Partition) online bis zum Ende des Datentraegers vergroessern
+# Grow the root partition (last partition) online to the end of the disk
 set -euo pipefail
 root=$(findmnt -no SOURCE /)
 disk=/dev/$(lsblk -no PKNAME "$root" | head -1)
