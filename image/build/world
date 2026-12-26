@@ -17,7 +17,6 @@ media-video/pipewire
 media-fonts/noto
 media-fonts/hack
 media-libs/mesa
-sys-kernel/linux-firmware
 net-misc/openssh
 app-admin/sudo
 app-portage/gentoolkit
@@ -27,3 +26,11 @@ net-misc/rsync
 sys-fs/mtd-utils
 app-editors/nano
 gui-apps/sddm-gentoo-config
+sys-kernel/installkernel
+sys-apps/zram-generator
+sys-block/parted
+sys-apps/usbutils
+sys-apps/pciutils
+dev-util/vulkan-tools
+app-shells/bash-completion
+dev-vcs/git

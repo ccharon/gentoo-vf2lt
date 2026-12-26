@@ -1,0 +1,2 @@
+# Temporary USE flags to break first-install dependency cycles; dropped before the final pass
+dev-python/pillow -truetype

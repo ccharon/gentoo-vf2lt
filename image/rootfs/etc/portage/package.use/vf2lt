@@ -3,7 +3,7 @@ sys-apps/systemd boot ukify
 sys-kernel/gentoo-kernel -initramfs
 sys-kernel/installkernel systemd systemd-boot uki ukify -dracut -grub
 # Graphics: Vulkan driver for the PowerVR GPU, OpenGL on top through Zink, llvmpipe as fallback
-media-libs/mesa vulkan llvm wayland zink
+media-libs/mesa vulkan llvm wayland
 # Wayland only: the SDDM greeter runs directly on KWin, no X11 session
 kde-plasma/plasma-login-sessions wayland -X
 gui-apps/sddm systemd -elogind

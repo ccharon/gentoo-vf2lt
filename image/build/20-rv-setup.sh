@@ -7,9 +7,15 @@ eselect profile set default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
 # only for building on the PC (not part of the image)
 cat > /etc/portage/make.conf.build <<M
 MAKEOPTS="-j12 -l22"
-EMERGE_DEFAULT_OPTS="--jobs=5 --load-average=22 --with-bdeps=y"
+EMERGE_DEFAULT_OPTS="--jobs=6 --load-average=22 --with-bdeps=y"
 FEATURES="buildpkg getbinpkg parallel-install -sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbox -userpriv -candy"
 PORTAGE_IONICE_COMMAND=""
 M
 grep -q make.conf.build /etc/portage/make.conf || echo 'source /etc/portage/make.conf.build' >> /etc/portage/make.conf
+cat > /etc/portage/bashrc <<'M'
+# use the native x86 cross toolchain from /xtools
+export PATH="/xtools/bin:${PATH}"
+M
 sed -i 's/^MAKEOPTS.*/MAKEOPTS="-j12 -l22"/' /etc/portage/env/lowmem.conf
+[ -z "$BOOTSTRAP" ] || cp /build/bootstrap-use /etc/portage/package.use/zz-bootstrap
+ln -sfn /var/db/repos/vf2lt/patches /etc/portage/patches
