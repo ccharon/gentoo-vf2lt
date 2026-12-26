@@ -9,6 +9,6 @@ gui-apps/sddm systemd -elogind
 gui-apps/sddm-gentoo-config kwin systemd
 # keep it small
 net-misc/networkmanager -modemmanager -bluetooth -ppp wifi tools
-media-video/pipewire sound-server
+media-video/pipewire sound-server pipewire-alsa
 # required by the file/print dialog of the portal
 dev-qt/qtbase cups

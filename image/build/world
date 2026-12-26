@@ -20,6 +20,7 @@ lxqt-base/lxqt-meta
 media-fonts/hack
 media-fonts/noto
 media-libs/mesa
+media-sound/alsa-utils
 media-sound/pavucontrol-qt
 media-video/pipewire
 media-video/wireplumber
