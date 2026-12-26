@@ -1,9 +1,4 @@
 llvm-core/llvm lowmem.conf
 llvm-core/clang lowmem.conf
-dev-qt/qtdeclarative lowmem.conf
-dev-qt/qtbase lowmem.conf
-kde-plasma/kwin lowmem.conf
-kde-plasma/plasma-workspace lowmem.conf
-media-libs/mesa lowmem.conf
 sys-devel/gcc lowmem.conf
 dev-lang/rust lowmem.conf

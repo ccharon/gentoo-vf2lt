@@ -55,7 +55,7 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
 - Wi-Fi AIC8800D80 on SDIO (`c8a1:0082`), reset on `sysgpio 33`. The driver has no Bluetooth.
 - The kernel image including BSS must stay below about 94 MB: the factory U-Boot loads the kernel
   to `0x40200000` and the device tree to `0x46000000`. 7.3.11 needs 59 MB.
-- The device tree hardcodes 4 GB RAM. `boot.scr` fills in the real size for the direct boot; an EFI
+- The board has 8 GB RAM, but the device tree hardcodes 4 GB. `boot.scr` fills in the real size for the direct boot; an EFI
   boot uses the EFI memory map from U-Boot.
 - Serial console: pins 6 (GND), 8 (TX), 10 (RX), 115200 8N1.
 
@@ -147,7 +147,7 @@ greeter on KWin as well. A minimal Plasma session is installed as second choice.
 
 ## Building on the board
 
-Four slow cores and 2-8 GB RAM: LLVM, Qt and the kernel take hours. Use binary packages first
+Four slow cores and 8 GB RAM: LLVM, Qt and the kernel take hours. Use binary packages first
 (`getbinpkg`), build large packages with fewer jobs through `env/lowmem.conf`, write to the SSD
 instead of the SD card, and check free space beforehand.
 

@@ -24,4 +24,5 @@ JH7110 drivers. The vendor U-Boot was built from the vendor source for QEMU with
 
 ## Changelog
 
+- 2026-12-26: Settings tuned for 8 GB RAM; boot test verifies that all 8 GB arrive on both boot paths.
 - 2026-12-26: Initial version. Patch set ported to 7.3.11, test build and QEMU boot tests passed.
