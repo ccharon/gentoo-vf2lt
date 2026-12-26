@@ -1,0 +1,3 @@
+# Wayland only: fail loudly if anything wants a real X server (Xwayland is a separate package)
+x11-base/xorg-server
+kde-plasma/kwin-x11

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=LXQt (KWin, Wayland)
+Comment=LXQt desktop on the KWin Wayland compositor
+Exec=/usr/bin/vf2lt-lxqt
+TryExec=/usr/bin/startlxqtwayland
+DesktopNames=LXQt

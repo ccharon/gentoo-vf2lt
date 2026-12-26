@@ -1,0 +1,4 @@
+#!/bin/sh
+# LXQt on KWin (Wayland) with the GPU workarounds of the VisionFive 2 Lite
+export ZINK_INLINE_UNIFORMS=1
+exec startlxqtwayland

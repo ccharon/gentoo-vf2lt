@@ -1,0 +1,2 @@
+# masked on riscv only because lxqt-wayland-session lacks the keyword
+lxqt-base/lxqt-meta -wayland

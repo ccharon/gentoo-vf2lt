@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Session environment for D-Bus services
+Exec=dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME
+OnlyShowIn=LXQt;
+X-LXQt-Module=false

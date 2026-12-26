@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Konsole
-Exec=konsole
-Icon=utilities-terminal
-OnlyShowIn=KDE;

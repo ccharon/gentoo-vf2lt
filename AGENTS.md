@@ -113,11 +113,27 @@ After the reboot approved by the human: `uname -r`, `dmesg -l err,warn`,
 2. Priority: `0001` (kmsro) is **mandatory**, without it there is no accelerated display.
    `0002-0006` are performance and correctness. `0007` only adds an environment variable.
 3. Check whether `PVR_I_WANT_A_BROKEN_VULKAN_DRIVER` is still needed (`pvr_physical_device.c`). If
-   not, remove it from `90-vf2lt-gpu.conf` **and** `sddm.conf`.
+   not, remove it from `90vf2lt` (env.d) **and** `sddm.conf`.
 4. Does the firmware still match? The kernel reports it in `dmesg | grep powervr`.
 5. Test: `vulkaninfo --summary`, `eglinfo -B` (expected: zink on PowerVR, not llvmpipe), log in again.
 6. If the GPU fails, llvmpipe remains: `LIBGL_ALWAYS_SOFTWARE=1`. Do **not** set
    `MESA_LOADER_DRIVER_OVERRIDE=zink` for KWin.
+
+## Desktop
+
+Default session: **LXQt on KWin**, Wayland only (`vf2lt-lxqt` -> `startlxqtwayland`). SDDM runs its
+greeter on KWin as well. A minimal Plasma session is installed as second choice.
+
+- `package.mask/wayland-only` blocks `xorg-server` and `kwin-x11` so that they cannot creep in.
+- `profile/package.use.mask/lxqt` unmasks `lxqt-meta[wayland]`, which riscv masks only because
+  `lxqt-wayland-session` lacks the keyword. Remove both overrides once upstream keywords it.
+- `startlxqtwayland` derives the keyboard layout from `LANG`. `~/.config/kxkbrc` with a `LayoutList`
+  prevents that; it comes from `/etc/skel`. Check this after every update of that package.
+- `ZINK_INLINE_UNIFORMS=1` is only for the compositor; `/etc/xdg/lxqt/session.conf` resets it for
+  applications.
+- Portals: `lxqt-portals.conf` (KWin screen sharing through the KDE portal). Secrets: KWallet for
+  both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/gtk-*/settings.ini`, dconf).
+- Network: `nm-applet`; Bluetooth: `blueman` (needs a USB adapter, see hardware facts).
 
 ## Procedure: Plasma, SDDM, U-Boot, firmware
 

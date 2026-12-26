@@ -1,1 +1,3 @@
 */*::vf2lt ~riscv
+# plain Qt/CMake code, only lacks the riscv keyword upstream
+lxqt-base/lxqt-wayland-session **

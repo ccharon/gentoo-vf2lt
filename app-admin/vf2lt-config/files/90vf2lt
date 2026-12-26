@@ -1,2 +1,2 @@
 # The open PowerVR driver is still marked experimental for the BXE-4-32
-PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+PVR_I_WANT_A_BROKEN_VULKAN_DRIVER="1"

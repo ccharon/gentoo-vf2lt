@@ -22,13 +22,45 @@ RDEPEND="
 src_install() {
 	insinto /etc/sddm.conf.d
 	newins "${FILESDIR}/sddm.conf" 50-vf2lt.conf
-	insinto /usr/lib/environment.d
-	doins "${FILESDIR}/90-vf2lt-gpu.conf"
+	doenvd "${FILESDIR}/90vf2lt"
+
+	# LXQt on KWin is the default session
+	dobin "${FILESDIR}/vf2lt-lxqt"
+	insinto /usr/share/wayland-sessions
+	doins "${FILESDIR}/vf2lt-lxqt.desktop"
+	insinto /etc/xdg/lxqt
+	newins "${FILESDIR}/lxqt-session.conf" session.conf
+	doins "${FILESDIR}/lxqt.conf"
+	insinto /etc/xdg/xdg-desktop-portal
+	doins "${FILESDIR}/lxqt-portals.conf"
+	insinto /etc/xdg/autostart
+	doins "${FILESDIR}/vf2lt-activation-env.desktop"
+	insinto /usr/share/vf2lt
+	doins "${FILESDIR}/sddm-state.conf"
+
+	# same look for GTK programs
+	insinto /etc/gtk-3.0
+	newins "${FILESDIR}/gtk-settings.ini" settings.ini
+	insinto /etc/gtk-4.0
+	newins "${FILESDIR}/gtk-settings.ini" settings.ini
+	insinto /etc/dconf/profile
+	newins "${FILESDIR}/dconf-profile" user
+	insinto /etc/dconf/db/local.d
+	newins "${FILESDIR}/dconf-defaults" 00-vf2lt
+
+	# startlxqtwayland derives the keyboard layout from LANG unless this file exists
+	insinto /etc/skel/.config
+	doins "${FILESDIR}/kxkbrc"
+
 	insinto /usr/lib/systemd/user/plasma-kwin_wayland.service.d
 	newins "${FILESDIR}/kwin.conf" vf2lt.conf
-	insinto /etc/xdg/autostart
-	newins "${FILESDIR}/konsole-autostart.desktop" vf2lt-konsole.desktop
 	systemd_dounit "${FILESDIR}/vf2lt-firstboot.service"
 	dosbin "${FILESDIR}"/vf2lt-{grow-root,install-ssd,flash-spi}
 	keepdir /var/lib/vf2lt
+}
+
+pkg_postinst() {
+	if [[ -z ${ROOT} ]] && type -P dconf >/dev/null; then
+		dconf update
+	fi
 }

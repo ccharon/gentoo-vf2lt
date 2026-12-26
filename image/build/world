@@ -9,7 +9,6 @@ kde-plasma/polkit-kde-agent
 kde-plasma/kwallet-pam
 kde-plasma/xdg-desktop-portal-kde
 kde-plasma/sddm-kcm
-kde-apps/konsole
 gui-apps/sddm
 net-misc/networkmanager
 media-video/wireplumber
@@ -34,3 +33,10 @@ sys-apps/pciutils
 dev-util/vulkan-tools
 app-shells/bash-completion
 dev-vcs/git
+lxqt-base/lxqt-meta
+gnome-extra/nm-applet
+net-wireless/blueman
+kde-plasma/breeze-gtk
+sys-apps/xdg-desktop-portal-gtk
+x11-themes/hicolor-icon-theme
+media-sound/pavucontrol-qt

@@ -9,6 +9,7 @@ Last change: 2026-12-26. Image build in progress.
 | Boot chain, direct fallback | same | yes | works with both | open |
 | Mesa | 26.3.2 + 7 patches | open (patches apply) | n/a | open |
 | Plasma / Qt | 6.7.6 / 6.12.1 | open | open | open |
+| LXQt on KWin | 2.5 / 6.7.6 | open | open | open |
 | U-Boot for SPI (optional) | 2026.10 + OpenSBI 1.8.1 | yes | n/a | open |
 
 The QEMU boot test (`image/build/40-boottest.sh`) uses the QEMU `virt` machine and its device tree,

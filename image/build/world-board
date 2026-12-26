@@ -1,0 +1,6 @@
+sys-kernel/gentoo-kernel
+sys-boot/vf2lt-boot
+sys-boot/u-boot-vf2lt
+sys-firmware/powervr-jh7110-firmware
+sys-firmware/aic8800d80-firmware
+app-admin/vf2lt-config
