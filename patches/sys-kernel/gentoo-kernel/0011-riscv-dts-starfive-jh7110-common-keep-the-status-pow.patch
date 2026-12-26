@@ -1,0 +1,32 @@
+From 210ab384e275d8bb2334366036ffdb72ec2773ae Mon Sep 17 00:00:00 2001
+From: Owen O'Hehir <oo.hehir@gmail.com>
+Date: Fri, 6 Nov 2026 18:40:55 +0000
+Subject: [PATCH 11/55] riscv: dts: starfive: jh7110-common: keep the status
+ power LED on
+
+The firmware turns the status power LED on, but the node has no
+default-state, so the LED switches off when leds-gpio probes and the
+board looks powered down.
+
+Default the LED to on.
+
+Tested on a VisionFive 2 v1.3B.
+
+Fixes: 1ec99dfe9eb0 ("riscv: dts: starfive: jh7110-common: add status power led node")
+Signed-off-by: Owen O'Hehir <oo.hehir@gmail.com>
+---
+ arch/riscv/boot/dts/starfive/jh7110-common.dtsi | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/riscv/boot/dts/starfive/jh7110-common.dtsi b/arch/riscv/boot/dts/starfive/jh7110-common.dtsi
+index 64de468..7ec94e9 100644
+--- a/arch/riscv/boot/dts/starfive/jh7110-common.dtsi
++++ b/arch/riscv/boot/dts/starfive/jh7110-common.dtsi
+@@ -44,6 +44,7 @@ leds {
+ 
+ 		led_status_power: led-0 {
+ 			gpios = <&aongpio 3 GPIO_ACTIVE_HIGH>;
++			default-state = "on";
+ 		};
+ 	};
+ 

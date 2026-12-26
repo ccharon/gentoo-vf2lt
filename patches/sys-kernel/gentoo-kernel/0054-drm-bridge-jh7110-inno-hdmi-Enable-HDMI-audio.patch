@@ -1,0 +1,27 @@
+From 579a19515850dcb3f6eef355f9afa6c40d98be43 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bas=20Magr=C3=A9?= <bas@opvolger.net>
+Date: Sat, 26 Dec 2026 14:36:35 +0100
+Subject: [PATCH 54/55] drm/bridge: jh7110-inno-hdmi: Enable HDMI audio
+
+On the JH7110 the HDMI controller's I2S input is driven by the I2S TX0
+controller (its bit clock is the controller's "bclk"), so expose HDMI
+audio.
+
+Generated-by: LLM
+[vf2lt: backported to 7.3]
+---
+ drivers/gpu/drm/bridge/jh7110-inno-hdmi.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c b/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
+index 4f31248..b22598c 100644
+--- a/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
++++ b/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
+@@ -261,6 +261,7 @@ static const struct inno_hdmi_plat_ops stf_inno_hdmi_plat_ops = {
+ static const struct inno_hdmi_plat_data stf_inno_hdmi_plat_data = {
+ 	.ops = &stf_inno_hdmi_plat_ops,
+ 	.reg_clk_source_tmds = true,
++	.audio = true,
+ };
+ 
+ static const struct of_device_id starfive_hdmi_controller_dt_ids[] = {

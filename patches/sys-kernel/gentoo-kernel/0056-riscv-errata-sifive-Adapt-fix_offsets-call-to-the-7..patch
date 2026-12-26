@@ -1,0 +1,24 @@
+From 5cfdf85dcc2691285fcd867649aee76d87a8f2ac Mon Sep 17 00:00:00 2001
+From: vf2lt <vf2lt@localhost>
+Date: Sat, 26 Dec 2026 14:48:04 +0100
+Subject: [PATCH] riscv: errata: sifive: Adapt fix_offsets call to the 7.3
+ prototype
+
+---
+ arch/riscv/errata/sifive/errata.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/arch/riscv/errata/sifive/errata.c b/arch/riscv/errata/sifive/errata.c
+index e79ee13..2318d75 100644
+--- a/arch/riscv/errata/sifive/errata.c
++++ b/arch/riscv/errata/sifive/errata.c
+@@ -196,8 +196,7 @@ void sifive_errata_patch_func(struct alt_entry *begin, struct alt_entry *end,
+ 
+ 			mutex_lock(&text_mutex);
+ 			patch_text_nosync(oldptr, altptr, alt->alt_len);
+-			riscv_alternative_fix_offsets(oldptr, alt->alt_len, oldptr - altptr,
+-						      false);
++			riscv_alternative_fix_offsets(oldptr, alt->alt_len, oldptr - altptr);
+ 			mutex_unlock(&text_mutex);
+ 		}
+ 	}

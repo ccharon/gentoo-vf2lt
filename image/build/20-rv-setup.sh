@@ -1,0 +1,15 @@
+#!/bin/bash
+# riscv64-Container: Portage-Konfiguration einspielen (Build-Variante der Ziel-Konfiguration)
+set -e
+cp -r /cfg/etc/portage/. /etc/portage/
+mkdir -p /var/db/repos/vf2lt && cp -rT /overlay /var/db/repos/vf2lt
+eselect profile set default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
+# nur fuer den Bau auf dem PC (nicht ins Image)
+cat > /etc/portage/make.conf.build <<M
+MAKEOPTS="-j12 -l22"
+EMERGE_DEFAULT_OPTS="--jobs=5 --load-average=22 --with-bdeps=y"
+FEATURES="buildpkg getbinpkg parallel-install -sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbox -userpriv -candy"
+PORTAGE_IONICE_COMMAND=""
+M
+grep -q make.conf.build /etc/portage/make.conf || echo 'source /etc/portage/make.conf.build' >> /etc/portage/make.conf
+sed -i 's/^MAKEOPTS.*/MAKEOPTS="-j12 -l22"/' /etc/portage/env/lowmem.conf

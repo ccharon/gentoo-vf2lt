@@ -1,0 +1,9 @@
+*.img
+*.xz
+*.zst
+*.log
+*.bin
+*.key
+*.pem
+*.nmconnection
+__pycache__/

@@ -1,0 +1,52 @@
+#!/bin/bash
+# Laufendes System auf die NVMe-SSD uebertragen (gleiches Layout, neue IDs)
+set -euo pipefail
+die() { echo "Fehler: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "bitte als root ausfuehren"
+dst=${1:-/dev/nvme0n1}
+[ -b "$dst" ] || die "$dst gibt es nicht"
+[ "$(lsblk -dno TYPE "$dst")" = disk ] || die "$dst ist kein ganzer Datentraeger"
+rootdev=$(findmnt -no SOURCE /)
+src=/dev/$(lsblk -no PKNAME "$rootdev" | head -1)
+[ "$(readlink -f "$src")" != "$(readlink -f "$dst")" ] || die "das System laeuft bereits von $dst"
+! lsblk -nro MOUNTPOINTS "$dst" | grep -q . || die "$dst hat eingehaengte Partitionen"
+mountpoint -q /boot || die "/boot ist nicht eingehaengt"
+used=$(df -B1 --output=used / | tail -1); size=$(blockdev --getsize64 "$dst")
+[ "$size" -gt $((used + 2*1024*1024*1024)) ] || die "$dst ist zu klein"
+
+echo "Quelle: $src    Ziel: $dst"
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MODEL "$dst"
+echo; echo "ALLE Daten auf $dst werden geloescht."
+read -rp "Zum Fortfahren JA eingeben: " a; [ "$a" = JA ] || die "abgebrochen"
+
+p() { case "$dst" in *[0-9]) echo "${dst}p$1";; *) echo "$dst$1";; esac; }
+mnt=$(mktemp -d)
+cleanup() { umount -R "$mnt" 2>/dev/null || true; rmdir "$mnt" 2>/dev/null || true; }
+trap cleanup EXIT
+
+wipefs -aq "$dst"; sgdisk -Z "$dst" >/dev/null
+sgdisk -a 2048 \
+  -n 1:4096:+2M   -t 1:2E54B353-1271-4842-806F-E436D6AF6985 -c 1:spl \
+  -n 2:8192:+4M   -t 2:5B193300-FC78-40CD-8002-E86C45580B47 -c 2:uboot \
+  -n 3:16384:+512M -t 3:EF00 -A 3:set:2 -c 3:boot \
+  -n 4:0:0        -t 4:8300 -c 4:root "$dst"
+partprobe "$dst" || partx -u "$dst"; udevadm settle
+mkfs.vfat -F32 -n BOOT "$(p 3)" >/dev/null
+mkfs.ext4 -qF -L gentoo "$(p 4)"
+mount "$(p 4)" "$mnt"; mkdir "$mnt/boot"; mount "$(p 3)" "$mnt/boot"
+echo "kopiere das System ..."
+rsync -aHAXx --info=progress2 --exclude='/var/tmp/portage/*' --exclude='/tmp/*' / "$mnt/"
+rsync -rt /boot/ "$mnt/boot/"
+
+old=$(findmnt -no PARTUUID /); oldb=$(findmnt -no PARTUUID /boot)
+new=$(blkid -s PARTUUID -o value "$(p 4)"); newb=$(blkid -s PARTUUID -o value "$(p 3)")
+sed -i "s/$old/$new/g; s/$oldb/$newb/g" "$mnt/etc/fstab" "$mnt/etc/kernel/cmdline"
+grep -q "$new" "$mnt/etc/fstab" && grep -q "$new" "$mnt/etc/kernel/cmdline" || die "PARTUUID konnte nicht umgetragen werden"
+touch "$mnt/var/lib/vf2lt/grown"
+for d in dev proc sys run; do mount --rbind "/$d" "$mnt/$d"; mount --make-rslave "$mnt/$d"; done
+# UKI und Rueckfallkopie enthalten die Kommandozeile -> fuer alle Kernel neu erzeugen
+for k in "$mnt"/lib/modules/*/; do
+  v=$(basename "$k"); chroot "$mnt" kernel-install add "$v" "/lib/modules/$v/vmlinuz"
+done
+sync
+echo; echo "Fertig. Ausschalten, SD-Karte entfernen, einschalten."

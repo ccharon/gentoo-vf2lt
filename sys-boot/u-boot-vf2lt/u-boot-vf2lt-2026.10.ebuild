@@ -1,0 +1,44 @@
+# Copyright 2026 Gentoo Authors
+# Distributed under the terms of the GNU General Public License v2
+
+EAPI=8
+
+OPENSBI_PV="1.8.1"
+inherit toolchain-funcs
+DESCRIPTION="Mainline U-Boot + OpenSBI for the VisionFive 2 Lite SPI flash"
+HOMEPAGE="https://docs.u-boot.org/en/latest/board/starfive/visionfive2.html"
+SRC_URI="https://github.com/u-boot/u-boot/archive/refs/tags/v${PV}.tar.gz -> u-boot-${PV}.tar.gz
+	https://github.com/riscv-software-src/opensbi/archive/refs/tags/v${OPENSBI_PV}.tar.gz -> opensbi-${OPENSBI_PV}.tar.gz"
+S="${WORKDIR}/u-boot-${PV}"
+LICENSE="GPL-2 BSD-2"
+SLOT="0"
+KEYWORDS="~riscv"
+RESTRICT="strip"
+QA_PREBUILT="*"
+BDEPEND="
+	app-alternatives/bc
+	dev-lang/swig
+	dev-libs/openssl
+	dev-python/pyelftools
+	dev-python/pyyaml
+	dev-python/setuptools
+	net-libs/gnutls
+	sys-apps/dtc
+"
+
+src_compile() {
+	unset CFLAGS LDFLAGS CPPFLAGS
+	emake -C "${WORKDIR}/opensbi-${OPENSBI_PV}" PLATFORM=generic FW_TEXT_START=0x40000000 CC="$(tc-getCC)"
+	emake starfive_visionfive2_defconfig
+	emake OPENSBI="${WORKDIR}/opensbi-${OPENSBI_PV}/build/platform/generic/firmware/fw_dynamic.bin"
+}
+
+src_install() {
+	insinto /usr/share/vf2lt/u-boot
+	doins spl/u-boot-spl.bin.normal.out u-boot.itb
+}
+
+pkg_postinst() {
+	elog "U-Boot liegt in ${EROOT}/usr/share/vf2lt/u-boot. In den SPI-Flash wird es NICHT"
+	elog "automatisch geschrieben; dafuer bewusst 'vf2lt-flash-spi' aufrufen."
+}

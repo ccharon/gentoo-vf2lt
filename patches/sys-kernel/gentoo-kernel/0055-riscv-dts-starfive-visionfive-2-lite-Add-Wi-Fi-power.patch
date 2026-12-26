@@ -1,0 +1,99 @@
+From 89380cd09f1ca3c6b8198d2a95b5e4cf24b8dc4d Mon Sep 17 00:00:00 2001
+From: vf2lt <vf2lt@localhost>
+Date: Sat, 26 Dec 2026 14:37:41 +0100
+Subject: [PATCH 55/55] riscv: dts: starfive: visionfive-2-lite: Add Wi-Fi
+ power sequence and HDMI audio
+
+---
+ .../jh7110-starfive-visionfive-2-lite.dtsi    | 56 +++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+
+diff --git a/arch/riscv/boot/dts/starfive/jh7110-starfive-visionfive-2-lite.dtsi b/arch/riscv/boot/dts/starfive/jh7110-starfive-visionfive-2-lite.dtsi
+index 85b56a7..f23a6ac 100644
+--- a/arch/riscv/boot/dts/starfive/jh7110-starfive-visionfive-2-lite.dtsi
++++ b/arch/riscv/boot/dts/starfive/jh7110-starfive-visionfive-2-lite.dtsi
+@@ -16,6 +16,35 @@ vcc_3v3_pcie: regulator-vcc-3v3-pcie {
+ 		regulator-min-microvolt = <3300000>;
+ 		regulator-max-microvolt = <3300000>;
+ 	};
++
++	sound-hdmi {
++		compatible = "simple-audio-card";
++		simple-audio-card,name = "StarFive-HDMI-Sound-Card";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		simple-audio-card,dai-link@0 {
++			reg = <0>;
++			format = "i2s";
++			bitclock-master = <&hdmi_sndcpu>;
++			frame-master = <&hdmi_sndcpu>;
++
++			hdmi_sndcpu: cpu {
++				sound-dai = <&i2stx0>;
++			};
++
++			codec {
++				sound-dai = <&hdmi_controller>;
++			};
++		};
++	};
++
++	/* AIC8800D80 Wi-Fi: WL_REG_ON is GPIO33, high = powered */
++	wifi_pwrseq: wifi-pwrseq {
++		compatible = "mmc-pwrseq-simple";
++		reset-gpios = <&sysgpio 33 GPIO_ACTIVE_LOW>;
++		post-power-on-delay-ms = <10>;
++	};
+ };
+ 
+ &cpu_opp {
+@@ -49,14 +78,32 @@ &gmac0 {
+ 	status = "okay";
+ };
+ 
++&hdmi_controller {
++	#sound-dai-cells = <0>;
++};
++
+ &i2c0 {
+ 	status = "okay";
+ };
+ 
++&i2stx0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&mclk_ext_pins>;
++	status = "okay";
++};
++
+ &mmc1 {
++	#address-cells = <1>;
++	#size-cells = <0>;
+ 	max-frequency = <50000000>;
+ 	keep-power-in-suspend;
++	mmc-pwrseq = <&wifi_pwrseq>;
+ 	non-removable;
++
++	wifi@1 {
++		compatible = "aicsemi,aic8800d80-fmac";
++		reg = <1>;
++	};
+ };
+ 
+ &pcie1 {
+@@ -91,6 +138,15 @@ &syscrg {
+ };
+ 
+ &sysgpio {
++	mclk_ext_pins: mclk-ext-0 {
++		mclk-ext-pins {
++			pinmux = <GPIOMUX(4, GPOUT_LOW,
++					     GPOEN_DISABLE,
++					     GPI_SYS_MCLK_EXT)>;
++			input-enable;
++		};
++	};
++
+ 	uart1_pins: uart1-0 {
+ 		tx-pins {
+ 			pinmux = <GPIOMUX(22, GPOUT_SYS_UART1_TX,

@@ -1,0 +1,57 @@
+From 8e95357993926ff3ccb54a24f228b80ac7588f2c Mon Sep 17 00:00:00 2001
+From: vf2lt <vf2lt@localhost>
+Date: Sat, 26 Dec 2026 14:35:34 +0100
+Subject: [PATCH 42/55] soc: starfive: Add an empty driver directory (backport
+ helper for 7.3)
+
+---
+ drivers/soc/Kconfig           | 1 +
+ drivers/soc/Makefile          | 1 +
+ drivers/soc/starfive/Kconfig  | 5 +++++
+ drivers/soc/starfive/Makefile | 1 +
+ 4 files changed, 8 insertions(+)
+ create mode 100644 drivers/soc/starfive/Kconfig
+ create mode 100644 drivers/soc/starfive/Makefile
+
+diff --git a/drivers/soc/Kconfig b/drivers/soc/Kconfig
+index a2d65ad..b3b01fc 100644
+--- a/drivers/soc/Kconfig
++++ b/drivers/soc/Kconfig
+@@ -24,6 +24,7 @@ source "drivers/soc/renesas/Kconfig"
+ source "drivers/soc/rockchip/Kconfig"
+ source "drivers/soc/samsung/Kconfig"
+ source "drivers/soc/sophgo/Kconfig"
++source "drivers/soc/starfive/Kconfig"
+ source "drivers/soc/sunxi/Kconfig"
+ source "drivers/soc/tegra/Kconfig"
+ source "drivers/soc/ti/Kconfig"
+diff --git a/drivers/soc/Makefile b/drivers/soc/Makefile
+index c9e6890..009f85f 100644
+--- a/drivers/soc/Makefile
++++ b/drivers/soc/Makefile
+@@ -30,6 +30,7 @@ obj-y				+= renesas/
+ obj-y				+= rockchip/
+ obj-$(CONFIG_SOC_SAMSUNG)	+= samsung/
+ obj-y				+= sophgo/
++obj-y				+= starfive/
+ obj-y				+= sunxi/
+ obj-$(CONFIG_ARCH_TEGRA)	+= tegra/
+ obj-y				+= ti/
+diff --git a/drivers/soc/starfive/Kconfig b/drivers/soc/starfive/Kconfig
+new file mode 100644
+index 0000000..b40aabc
+--- /dev/null
++++ b/drivers/soc/starfive/Kconfig
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0-only
++
++menu "StarFive SoC (System On Chip) specific Drivers"
++
++endmenu
+diff --git a/drivers/soc/starfive/Makefile b/drivers/soc/starfive/Makefile
+new file mode 100644
+index 0000000..a4e40e5
+--- /dev/null
++++ b/drivers/soc/starfive/Makefile
+@@ -0,0 +1 @@
++# SPDX-License-Identifier: GPL-2.0-only

@@ -1,0 +1,11 @@
+#!/bin/bash
+# Root-Partition (letzte Partition) online bis zum Ende des Datentraegers vergroessern
+set -euo pipefail
+root=$(findmnt -no SOURCE /)
+disk=/dev/$(lsblk -no PKNAME "$root" | head -1)
+num=$(cat "/sys/class/block/${root##*/}/partition")
+sgdisk -e "$disk"
+echo ', +' | sfdisk --no-reread --force -N "$num" "$disk"
+partx -u -n "$num" "$disk"
+resize2fs "$root"
+mkdir -p /var/lib/vf2lt; touch /var/lib/vf2lt/grown

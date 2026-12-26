@@ -1,0 +1,180 @@
+From 38729ce36517a489fd0f9f8177beb35457c11578 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bas=20Magr=C3=A9?= <bas@opvolger.net>
+Date: Wed, 2 Dec 2026 16:46:05 +0100
+Subject: [PATCH 29/55] drm/verisilicon: support upscaling on the primary plane
+
+The DC8200 primary plane has a scaler, which the driver did not use, so
+a compositor had to scale a fullscreen window that is smaller than the
+mode on the GPU (kwin: a 1280x720 game on a 1920x1080 output costs a
+9 ms composite on the JH7110's BXE-4-32 every frame).
+
+Program it the way the vendor driver does: the plane size register
+takes the source size, the position registers the destination
+rectangle, and the scale factors are ((src - 1) << 16) / (dst - 1),
+enabled with SCALE_EN in the framebuffer config. The filter (the
+vendor's 17 phase table) is loaded when scaling gets enabled and after
+a modeset. Only upscaling (up to 3x) is allowed; downscaling would make
+the plane fetch more than one source line per output line.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../gpu/drm/verisilicon/vs_primary_plane.c    | 93 ++++++++++++++++++-
+ .../drm/verisilicon/vs_primary_plane_regs.h   | 10 ++
+ 2 files changed, 98 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/gpu/drm/verisilicon/vs_primary_plane.c b/drivers/gpu/drm/verisilicon/vs_primary_plane.c
+index bc5509d..edfe268 100644
+--- a/drivers/gpu/drm/verisilicon/vs_primary_plane.c
++++ b/drivers/gpu/drm/verisilicon/vs_primary_plane.c
+@@ -21,6 +21,66 @@
+ #include "vs_dc.h"
+ #include "vs_primary_plane_regs.h"
+ 
++/*
++ * Scaler filter from the vendor driver: 17 phases of 9 taps, two 2.14 fixed
++ * point coefficients per word (only the two centre taps are used).
++ */
++static const u32 vs_scale_filter[] = {
++	0x00000000, 0x20000000, 0x00002000, 0x00000000,
++	0x00000000, 0x00000000, 0x23fd1c03, 0x00000000,
++	0x00000000, 0x00000000, 0x181f0000, 0x000027e1,
++	0x00000000, 0x00000000, 0x00000000, 0x2b981468,
++	0x00000000, 0x00000000, 0x00000000, 0x10f00000,
++	0x00002f10, 0x00000000, 0x00000000, 0x00000000,
++	0x32390dc7, 0x00000000, 0x00000000, 0x00000000,
++	0x0af50000, 0x0000350b, 0x00000000, 0x00000000,
++	0x00000000, 0x3781087f, 0x00000000, 0x00000000,
++	0x00000000, 0x06660000, 0x0000399a, 0x00000000,
++	0x00000000, 0x00000000, 0x3b5904a7, 0x00000000,
++	0x00000000, 0x00000000, 0x033c0000, 0x00003cc4,
++	0x00000000, 0x00000000, 0x00000000, 0x3de1021f,
++	0x00000000, 0x00000000, 0x00000000, 0x01470000,
++	0x00003eb9, 0x00000000, 0x00000000, 0x00000000,
++	0x3f5300ad, 0x00000000, 0x00000000, 0x00000000,
++	0x00480000, 0x00003fb8, 0x00000000, 0x00000000,
++	0x00000000, 0x3fef0011, 0x00000000, 0x00000000,
++	0x00000000, 0x00000000, 0x00004000, 0x00000000,
++	0x00000000,
++};
++
++static void vs_primary_plane_load_filter(struct vs_dc *dc, unsigned int output)
++{
++	unsigned int i;
++
++	regmap_write(dc->regs, VSDC_FB_SCALE_CONFIG(output), 0x33);
++	regmap_write(dc->regs, VSDC_FB_INIT_OFFSET(output), 0x80008000);
++
++	regmap_write(dc->regs, VSDC_FB_H_FILTER_COEF_INDEX(output), 0);
++	for (i = 0; i < ARRAY_SIZE(vs_scale_filter); i++)
++		regmap_write(dc->regs, VSDC_FB_H_FILTER_COEF_DATA(output),
++			     vs_scale_filter[i]);
++
++	regmap_write(dc->regs, VSDC_FB_V_FILTER_COEF_INDEX(output), 0);
++	for (i = 0; i < ARRAY_SIZE(vs_scale_filter); i++)
++		regmap_write(dc->regs, VSDC_FB_V_FILTER_COEF_DATA(output),
++			     vs_scale_filter[i]);
++}
++
++static u32 vs_scale_factor(unsigned int src, unsigned int dst)
++{
++	if (src > 1 && dst > 1)
++		return ((src - 1) << 16) / (dst - 1);
++
++	return 1 << 16;
++}
++
++static bool vs_plane_state_scaled(const struct drm_plane_state *state)
++{
++	return state && state->visible &&
++	       ((drm_rect_width(&state->src) >> 16) != drm_rect_width(&state->dst) ||
++		(drm_rect_height(&state->src) >> 16) != drm_rect_height(&state->dst));
++}
++
+ static int vs_primary_plane_atomic_check(struct drm_plane *plane,
+ 					 struct drm_atomic_commit *state)
+ {
+@@ -35,9 +95,10 @@ static int vs_primary_plane_atomic_check(struct drm_plane *plane,
+ 	if (crtc)
+ 		crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
+ 
++	/* Upscaling by up to 3x; no downscaling. */
+ 	ret = drm_atomic_helper_check_plane_state(new_plane_state,
+ 						  crtc_state,
+-						  DRM_PLANE_NO_SCALING,
++						  DRM_PLANE_NO_SCALING / 3,
+ 						  DRM_PLANE_NO_SCALING,
+ 						  false, true);
+ 	if (ret)
+@@ -88,9 +149,13 @@ static void vs_primary_plane_atomic_update(struct drm_plane *plane,
+ {
+ 	struct drm_plane_state *state = drm_atomic_get_new_plane_state(atomic_state,
+ 								       plane);
++	struct drm_plane_state *old_state = drm_atomic_get_old_plane_state(atomic_state,
++									   plane);
+ 	struct vs_plane_state *vs_state = to_vs_plane_state(state);
+ 	struct drm_framebuffer *fb = state->fb;
+ 	struct drm_crtc *crtc = state->crtc;
++	unsigned int src_w = drm_rect_width(&state->src) >> 16;
++	unsigned int src_h = drm_rect_height(&state->src) >> 16;
+ 	struct vs_dc *dc;
+ 	struct vs_crtc *vcrtc;
+ 	unsigned int output;
+@@ -127,12 +192,30 @@ static void vs_primary_plane_atomic_update(struct drm_plane *plane,
+ 		     fb->pitches[0]);
+ 
+ 	regmap_write(dc->regs, VSDC_FB_TOP_LEFT(output),
+-		     VSDC_MAKE_PLANE_POS(state->crtc_x, state->crtc_y));
++		     VSDC_MAKE_PLANE_POS(state->dst.x1, state->dst.y1));
+ 	regmap_write(dc->regs, VSDC_FB_BOTTOM_RIGHT(output),
+-		     VSDC_MAKE_PLANE_POS(state->crtc_x + state->crtc_w,
+-					 state->crtc_y + state->crtc_h));
++		     VSDC_MAKE_PLANE_POS(state->dst.x2, state->dst.y2));
+ 	regmap_write(dc->regs, VSDC_FB_SIZE(output),
+-		     VSDC_MAKE_PLANE_SIZE(state->crtc_w, state->crtc_h));
++		     VSDC_MAKE_PLANE_SIZE(src_w, src_h));
++
++	if (vs_plane_state_scaled(state)) {
++		struct drm_crtc_state *crtc_state =
++			drm_atomic_get_new_crtc_state(atomic_state, crtc);
++
++		if (!vs_plane_state_scaled(old_state) ||
++		    (crtc_state && drm_atomic_crtc_needs_modeset(crtc_state)))
++			vs_primary_plane_load_filter(dc, output);
++
++		regmap_write(dc->regs, VSDC_FB_SCALE_FACTOR_X(output),
++			     vs_scale_factor(src_w, drm_rect_width(&state->dst)));
++		regmap_write(dc->regs, VSDC_FB_SCALE_FACTOR_Y(output),
++			     vs_scale_factor(src_h, drm_rect_height(&state->dst)));
++		regmap_set_bits(dc->regs, VSDC_FB_CONFIG(output),
++				VSDC_FB_CONFIG_SCALE_EN);
++	} else {
++		regmap_clear_bits(dc->regs, VSDC_FB_CONFIG(output),
++				  VSDC_FB_CONFIG_SCALE_EN);
++	}
+ 
+ 	regmap_write(dc->regs, VSDC_FB_BLEND_CONFIG(output),
+ 		     VSDC_FB_BLEND_CONFIG_BLEND_DISABLE);
+diff --git a/drivers/gpu/drm/verisilicon/vs_primary_plane_regs.h b/drivers/gpu/drm/verisilicon/vs_primary_plane_regs.h
+index cbb125c..bb3cecb 100644
+--- a/drivers/gpu/drm/verisilicon/vs_primary_plane_regs.h
++++ b/drivers/gpu/drm/verisilicon/vs_primary_plane_regs.h
+@@ -30,9 +30,19 @@
+ #define VSDC_FB_CONFIG_FMT_MASK			GENMASK(31, 26)
+ #define VSDC_FB_CONFIG_FMT(v)			((v) << 26)
+ 
++#define VSDC_FB_SCALE_CONFIG(n)			(0x1520 + 0x4 * (n))
++
+ #define VSDC_FB_SIZE(n)				(0x1810 + 0x4 * (n))
+ /* Fill with value generated with VSDC_MAKE_PLANE_SIZE(w, h) */
+ 
++#define VSDC_FB_SCALE_FACTOR_X(n)		(0x1828 + 0x4 * (n))
++#define VSDC_FB_SCALE_FACTOR_Y(n)		(0x1830 + 0x4 * (n))
++#define VSDC_FB_H_FILTER_COEF_INDEX(n)		(0x1838 + 0x4 * (n))
++#define VSDC_FB_H_FILTER_COEF_DATA(n)		(0x1A00 + 0x4 * (n))
++#define VSDC_FB_V_FILTER_COEF_INDEX(n)		(0x1A08 + 0x4 * (n))
++#define VSDC_FB_V_FILTER_COEF_DATA(n)		(0x1A10 + 0x4 * (n))
++#define VSDC_FB_INIT_OFFSET(n)			(0x1A20 + 0x4 * (n))
++
+ #define VSDC_FB_CONFIG_EX(n)			(0x1CC0 + 0x4 * (n))
+ #define VSDC_FB_CONFIG_EX_COMMIT		BIT(12)
+ #define VSDC_FB_CONFIG_EX_FB_EN			BIT(13)

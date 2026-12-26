@@ -1,0 +1,1 @@
+boot2=test -n "${bootdev}" || setenv bootdev mmc; setenv devtype ${bootdev}; setenv distro_bootpart 3; load ${bootdev} ${devnum}:3 ${scriptaddr} /boot.scr && source ${scriptaddr}

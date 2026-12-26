@@ -1,0 +1,22 @@
+From 8ecdd5bf4a2c118646e065834659682b4aab695d Mon Sep 17 00:00:00 2001
+From: vf2lt <vf2lt@localhost>
+Date: Sat, 26 Dec 2026 14:35:44 +0100
+Subject: [PATCH 48/55] drm/bridge: starfive: Drop supported_hdmi_ver, not
+ available in 7.3
+
+---
+ drivers/gpu/drm/bridge/jh7110-inno-hdmi.c | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c b/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
+index 33d9fd3..4f31248 100644
+--- a/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
++++ b/drivers/gpu/drm/bridge/jh7110-inno-hdmi.c
+@@ -261,7 +261,6 @@ static const struct inno_hdmi_plat_ops stf_inno_hdmi_plat_ops = {
+ static const struct inno_hdmi_plat_data stf_inno_hdmi_plat_data = {
+ 	.ops = &stf_inno_hdmi_plat_ops,
+ 	.reg_clk_source_tmds = true,
+-	.supported_hdmi_ver = HDMI_VERSION_1_4,
+ };
+ 
+ static const struct of_device_id starfive_hdmi_controller_dt_ids[] = {
