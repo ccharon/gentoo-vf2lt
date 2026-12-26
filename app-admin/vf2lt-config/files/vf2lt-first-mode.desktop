@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Select the default resolution
+Name[de]=Standardauflösung einstellen
+Exec=vf2lt-first-mode
+NoDisplay=true

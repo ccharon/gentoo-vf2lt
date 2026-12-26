@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Volume down
+Name[de]=Leiser
+Exec=lxqt-qdbus volume down
+X-KDE-Shortcuts=Volume Down

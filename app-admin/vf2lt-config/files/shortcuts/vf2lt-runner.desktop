@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Run a program
+Name[de]=Programm ausführen
+Exec=lxqt-runner
+X-KDE-Shortcuts=Alt+F2

@@ -142,12 +142,16 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
   sharing (`src/desktopportal.cpp`); a user unit drop-in sets it for that service only.
 - Resolution and scaling: System Settings (`kscreen`), not the "global scaling" of LXQt (X11 only).
   Monitor off when idle: `/etc/xdg/lxqt/power.conf` calls `kscreen-doctor`.
+- Default resolution 1920x1080 at 60 Hz: `video=` in `/etc/kernel/cmdline` for the console, `vf2lt-first-mode`
+  once per user for the desktop. KWin ignores `video=` and matches `kwinoutputconfig.json` only by EDID.
+- Global shortcuts: `/usr/share/kglobalaccel/vf2lt-*.desktop` (`X-KDE-Shortcuts`). KWin ignores entries with
+  `NoDisplay=true` and reads the directory only at login.
 - On Wayland the LXQt dialogs for shortcuts, pointer speed, touchpad and keyboard layout are inactive;
   KWin handles these. The System Settings pages for mouse, touchpad and keyboard come from the overlay
   package `kde-plasma/plasma-input-kcms`: the `plasma-desktop` source with its own `CMakeLists.txt`
   (`files/CMakeLists-<major.minor>.txt`) that builds only these pages. **Bump it with every Plasma
   bump** and compare that file with the upstream one.
-- Secrets: KWallet for both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/gtk-*/settings.ini`, dconf).
+- Secrets: KWallet for both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/xdg/gtk-*/settings.ini`, dconf).
 - Network: `nm-applet`; Bluetooth: `blueman` (needs a USB adapter, see hardware facts).
 
 ## Procedure: Plasma, SDDM, U-Boot, firmware
@@ -169,6 +173,19 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
 Four slow cores and 8 GB RAM: LLVM, Qt and the kernel take hours. Use binary packages first
 (`getbinpkg`), build large packages with fewer jobs through `env/lowmem.conf`, write to the SSD
 instead of the SD card, and check free space beforehand.
+
+## Building the image on a PC
+
+Scripts in `image/build/`, project directory = parent of this repository, everything runs in containers
+(riscv64 parts under qemu-user):
+
+1. `start-rv.sh`, `20-rv-setup.sh`, `21-resolve.sh`, `22-world.sh` (all packages as binaries; `23-pool.py`
+   builds a prepared list in parallel, use it when emerge's own scheduler runs only one job because of
+   dependency cycles), `24-board.sh` (kernel, U-Boot), `30-uboot.sh`.
+2. `start-target.sh`, then `50-target.sh` in the container: installs the binaries, user, services, UKI.
+   `target/ids` (outside the repository) holds `ROOT_PARTUUID`, `BOOT_PARTUUID` and `VF2LT_USER`.
+3. `make-image.sh NAME`: writes `out/NAME`.
+4. Tests: `40-boottest.sh` (boot chain), `70-vm.py` (complete image with screen and keyboard).
 
 ## Versioning
 

@@ -32,19 +32,25 @@ src_install() {
 	newins "${FILESDIR}/lxqt-session.conf" session.conf
 	doins "${FILESDIR}/lxqt.conf"
 	newins "${FILESDIR}/lxqt-power.conf" power.conf
+	doins "${FILESDIR}/lxqt-powermanagement.conf"
 	insinto /usr/lib/systemd/user/plasma-xdg-desktop-portal-kde.service.d
 	newins "${FILESDIR}/portal-kde.conf" vf2lt.conf
 	insinto /etc/xdg/xdg-desktop-portal
 	doins "${FILESDIR}/lxqt-portals.conf"
 	insinto /etc/xdg/autostart
-	doins "${FILESDIR}/vf2lt-activation-env.desktop"
+	doins "${FILESDIR}"/{vf2lt-activation-env,vf2lt-first-login,vf2lt-first-mode}.desktop
+	dobin "${FILESDIR}"/vf2lt-first-{login,mode}
 	insinto /usr/share/vf2lt
 	doins "${FILESDIR}/sddm-state.conf"
 
+	# global shortcuts: on Wayland only KWin can provide them, the LXQt ones are inactive
+	insinto /usr/share/kglobalaccel
+	doins "${FILESDIR}"/shortcuts/*.desktop
+
 	# same look for GTK programs
-	insinto /etc/gtk-3.0
+	insinto /etc/xdg/gtk-3.0  # /etc/gtk-3.0/settings.ini belongs to gtk+
 	newins "${FILESDIR}/gtk-settings.ini" settings.ini
-	insinto /etc/gtk-4.0
+	insinto /etc/xdg/gtk-4.0
 	newins "${FILESDIR}/gtk-settings.ini" settings.ini
 	insinto /etc/dconf/profile
 	newins "${FILESDIR}/dconf-profile" user

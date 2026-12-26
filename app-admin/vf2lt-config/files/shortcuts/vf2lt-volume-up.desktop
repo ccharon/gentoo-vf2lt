@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Volume up
+Name[de]=Lauter
+Exec=lxqt-qdbus volume up
+X-KDE-Shortcuts=Volume Up

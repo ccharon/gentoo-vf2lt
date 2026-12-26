@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Name[de]=Bildschirmfoto
+Exec=screengrab
+X-KDE-Shortcuts=Print

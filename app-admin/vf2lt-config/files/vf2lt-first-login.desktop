@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Choose a password
+Name[de]=Passwort festlegen
+Exec=vf2lt-first-login
+NoDisplay=true

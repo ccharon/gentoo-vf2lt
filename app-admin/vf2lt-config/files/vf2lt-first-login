@@ -1,0 +1,31 @@
+#!/bin/bash
+# First graphical login: replace the initial password of the image. The login screen cannot handle an
+# expired password (PAM asks for a new one, SDDM just reports a failed login), hence this helper.
+# SSH stays off until the initial password is gone.
+flag=$HOME/.config/vf2lt-initial-password
+[ -e "$flag" ] || exit 0
+[ "$1" = run ] || exec qterminal -e "$0 run"
+
+# t ENGLISH GERMAN: print the text in the language of the session
+t() { case ${LC_ALL:-${LC_MESSAGES:-$LANG}} in de*) printf '%s' "$2" ;; *) printf '%s' "$1" ;; esac; }
+
+t "Welcome to Gentoo on the VisionFive 2 Lite." "Willkommen bei Gentoo auf dem VisionFive 2 Lite."; echo
+t "This account still has the initial password of the image (gentoo). Please choose a new one." \
+  "Dieses Konto hat noch das Startpasswort des Images (gentoo). Bitte ein neues festlegen."; echo; echo
+until passwd; do echo; t "Not changed, please try again." "Nicht geändert, bitte noch einmal."; echo; done
+rm -f "$flag"
+
+# KWallet was created with the old password at login. As long as it is empty (header only), drop it,
+# so that the next login creates one that opens automatically with the new password.
+w=$HOME/.local/share/kwalletd/kdewallet
+if [ -f "$w.kwl" ] && [ "$(stat -c %s "$w.kwl")" -le 60 ]; then rm -f "$w.kwl" "$w.salt"; fi
+
+echo; t "Now a password for root (sudo asks for your new password first)." \
+  "Jetzt ein Passwort für root (sudo fragt zuerst nach deinem neuen Passwort)."; echo
+until sudo passwd root; do
+  echo; read -rp "$(t "Try again? [Y/n] " "Noch einmal? [J/n] ")" a; [ "$a" = n ] && break
+done
+echo; read -rp "$(t "Allow logins over the network with SSH? [y/N] " "Anmeldung übers Netzwerk mit SSH erlauben? [j/N] ")" a
+case $a in [yYjJ]*) sudo systemctl enable --now sshd ;; esac
+echo; read -rp "$(t "Done. Please log out and in again once. Press Enter to close. " \
+  "Fertig. Bitte einmal ab- und wieder anmelden. Eingabetaste schließt das Fenster. ")" _
