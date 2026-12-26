@@ -5,14 +5,17 @@
   70-vm.py wait REGEX SECONDS        wait until the serial output contains REGEX
   70-vm.py send TEXT                 type a line on the serial console
   70-vm.py run COMMAND [SECONDS]     run a shell command on the serial console, print its output
+  70-vm.py put FILE GUESTFILE         copy a small file into the guest
+  70-vm.py click X Y                  left click (screen 1280x720)
   70-vm.py shot FILE.png             screenshot
   70-vm.py key KEY... | type TEXT    keyboard input for the graphical session (US layout)
   70-vm.py mon COMMAND               raw QEMU monitor command
 
 The kernel is started directly: the UKI carries the device tree of the board, which does not fit the
-QEMU machine. The boot chain itself is covered by 40-boottest.sh.
+QEMU machine. "aia" gives the machine MSI like the board has; with the legacy PCI interrupts the emulated
+NVMe loses completions and the guest hangs for a minute at a time. The boot chain itself is covered by 40-boottest.sh.
 """
-import os, re, socket, subprocess, sys, time
+import base64, json, os, re, socket, subprocess, sys, time
 V = "/vm"
 
 
@@ -23,16 +26,21 @@ def sock(name):
 
 
 def monitor(cmd):
-    s = sock("mon"); s.settimeout(3); out = b""
-    try:
-        while not out.endswith(b"(qemu) "):
-            out += s.recv(65536)
-        s.sendall(cmd.encode() + b"\n"); out = b""
-        while not out.endswith(b"(qemu) "):
-            out += s.recv(65536)
-    except TimeoutError:
-        pass
-    return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", out.decode(errors="replace"))
+    s = sock("mon"); s.settimeout(3)
+
+    def read():
+        out = b""
+        try:
+            while not out.endswith(b"(qemu) "):
+                part = s.recv(65536)
+                if not part:  # QEMU has ended
+                    break
+                out += part
+        except TimeoutError:
+            pass
+        return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", out.decode(errors="replace"))
+    read(); s.sendall(cmd.encode() + b"\n")
+    return read()
 
 
 def log(pos=0):
@@ -77,18 +85,19 @@ if cmd == "start":
     subprocess.run(["mcopy", "-o", "-i", f"{img}@@{off}", "::vf2lt/Image", f"{V}/Image"], check=True, env=env)
     txt = subprocess.run(["mtype", "-i", f"{img}@@{off}", "::vf2lt.env"], capture_output=True, text=True, check=True, env=env).stdout
     append = re.search(r"^vf2lt_args=(.*)$", txt, re.M)[1]
-    q = ["qemu-system-riscv64", "-M", "virt", "-cpu", "rv64,sv48=off,sv57=off", "-accel", "tcg,thread=multi", "-smp", "8", "-m", "8G",
+    q = ["qemu-system-riscv64", "-M", "virt,aia=aplic-imsic", "-cpu", "rv64,sv48=off,sv57=off", "-accel", "tcg,thread=multi", "-smp", "8", "-m", "8G",
          "-kernel", f"{V}/Image", "-append", append, "-display", "none", "-no-reboot",
          "-drive", f"if=none,id=a,file={img},format=raw,cache=unsafe", "-device", "nvme,drive=a,serial=sd",
          "-device", "virtio-gpu-pci,xres=1280,yres=720", "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet",
-         "-netdev", "user,id=n", "-device", "virtio-net-pci,netdev=n", "-device", "virtio-rng-pci",
+         "-netdev", "user,id=n", "-device", "virtio-net-pci,netdev=n,romfile=", "-device", "virtio-rng-pci",
          "-chardev", f"socket,id=s,path={V}/ser,server=on,wait=off,logfile={V}/serial.log", "-serial", "chardev:s",
-         "-monitor", f"unix:{V}/mon,server=on,wait=off"]
+         "-qmp", f"unix:{V}/qmp,server=on,wait=off", "-monitor", f"unix:{V}/mon,server=on,wait=off"]
     if len(args) > 1:
         q += ["-drive", f"if=none,id=b,file={args[1]},format=raw,cache=unsafe", "-device", "nvme,drive=b,serial=ssd"]
     p = subprocess.Popen(q, stdout=open(f"{V}/qemu.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
     time.sleep(2)
-    print("args:", append, "\nrunning" if p.poll() is None else open(f"{V}/qemu.log").read())
+    dead = p.poll() is not None
+    print("args:", append, "\n" + (open(f"{V}/qemu.log").read() if dead else "running")); sys.exit(dead)
 elif cmd == "wait":
     m = wait(args[0], float(args[1])); print(m[0] if m else "TIMEOUT"); sys.exit(not m)
 elif cmd == "send":
@@ -98,8 +107,27 @@ elif cmd == "run":
     serial(f"{args[0]}; echo {tag[:1]}''{tag[1:]}=$?\r")
     m = wait(tag + r"=(\d+)", float(args[1]) if len(args) > 1 else 50, pos)
     print(re.sub(r"\x1b[\[\]][0-9;?=]*[A-Za-z\\]?", "", log(pos)).replace("\r", "")); sys.exit(int(m[1]) if m else 124)
+elif cmd == "put":
+    data = base64.b64encode(open(args[0], "rb").read()).decode()
+    serial(f": > /tmp/.put\r")
+    for i in range(0, len(data), 200):
+        serial(f"echo {data[i:i+200]} >> /tmp/.put\r")
+    serial(f"base64 -d /tmp/.put > {args[1]}; chmod 755 {args[1]}\r")
+elif cmd == "click":
+    s = sock("qmp"); f = s.makefile("rw")
+
+    def qmp(name, **a):
+        f.write(json.dumps({"execute": name, "arguments": a}) + "\n"); f.flush()
+        while "return" not in (r := json.loads(f.readline())):
+            if "error" in r:
+                sys.exit(str(r))
+    qmp("qmp_capabilities")
+    pos = [{"type": "abs", "data": {"axis": a, "value": int(v) * 32767 // m}} for a, v, m in (("x", args[0], 1280), ("y", args[1], 720))]
+    qmp("input-send-event", events=pos); time.sleep(0.3)
+    for down in (True, False):
+        qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}]); time.sleep(0.1)
 elif cmd == "shot":
-    print(monitor(f"screendump -f png {args[0]}"))
+    print(monitor(f"screendump {args[0]} -f png"))
 elif cmd == "key":
     for k in args:
         monitor("sendkey " + k); time.sleep(0.2)

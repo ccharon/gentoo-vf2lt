@@ -15,8 +15,12 @@ for f in etc/hostname etc/fstab boot/boot.scr boot/vf2_uEnv.txt boot/EFI/BOOT/BO
          boot/vf2lt/board.dtb usr/share/vf2lt/u-boot/u-boot.itb; do [ -s "$T/$f" ] || { echo "missing: $f" >&2; exit 1; }; done
 ls $T/boot/EFI/Linux/*.efi
 getcap $T/usr/bin/kwin_wayland 2>/dev/null || true
-BOOT=$((512*1024*1024)); USED=$(du -sxB1 --exclude=$T/boot $T | cut -f1)
-RSZ=$(( (USED*115/100 + 1024*1024*1024) / 1048576 * 1048576 ))
+BOOT=$((512*1024*1024))
+# size in 4 KiB blocks as ext4 stores it; "du" would report the compressed size of the build host
+read -r USED FILES < <(find $T -xdev -path $T/boot -prune -o -printf '%s %y\n' |
+  awk '{n++; if ($2=="f") b+=int(($1+4095)/4096); else if ($2=="d") b++} END{printf "%.0f %d\n", b*4096, n}')
+RSZ=$(( (USED*112/100 + 1024*1024*1024) / 1048576 * 1048576 ))
+echo "files: $FILES, data: $((USED/1048576)) MiB, root file system: $((RSZ/1048576)) MiB"
 truncate -s $((16384*512 + BOOT + RSZ + 2*1048576)) "$I"
 sgdisk -a 2048 -n 1:4096:+2M -t 1:2E54B353-1271-4842-806F-E436D6AF6985 -c 1:spl \
   -n 2:8192:+4M -t 2:5B193300-FC78-40CD-8002-E86C45580B47 -c 2:uboot \
@@ -26,7 +30,7 @@ export MTOOLS_SKIP_CHECK=1; F=/out/.p3; R=/out/.p4; rm -f $F $R
 truncate -s $BOOT $F; mkfs.vfat -F32 -n BOOT $F >/dev/null; mcopy -s -i $F $T/boot/* ::
 # /boot is its own partition: hide its content from the root file system while that is written
 truncate -s $RSZ $R; mkdir /empty; mount --bind /empty $T/boot
-mkfs.ext4 -q -L gentoo -d $T $R; umount $T/boot; e2fsck -fn $R >/dev/null
+mkfs.ext4 -q -i 8192 -L gentoo -d $T $R; umount $T/boot; e2fsck -fn $R >/dev/null
 U=$T/usr/share/vf2lt/u-boot
 dd if=$U/u-boot-spl.bin.normal.out of="$I" bs=512 seek=4096 conv=notrunc status=none
 dd if=$U/u-boot.itb of="$I" bs=512 seek=8192 conv=notrunc status=none

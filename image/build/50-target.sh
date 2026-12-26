@@ -23,13 +23,9 @@ echo vf2lt > /etc/hostname
 printf '127.0.0.1 localhost vf2lt\n::1 localhost vf2lt\n' > /etc/hosts
 
 # --- boot
-echo "root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rootwait rw console=ttyS0,115200 console=tty0 earlycon=sbi" > /etc/kernel/cmdline
+echo "root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rootwait rw console=ttyS0,115200 console=tty0 earlycon=sbi video=1920x1080@60" > /etc/kernel/cmdline
 echo gentoo > /etc/kernel/entry-token
-cat > /etc/fstab <<F
-PARTUUID=$ROOT_PARTUUID  /      ext4  noatime,lazytime          0 1
-PARTUUID=$BOOT_PARTUUID  /boot  vfat  noatime,umask=0077        0 2
-tmpfs                                          /tmp   tmpfs nosuid,nodev,size=50%     0 0
-F
+: > /etc/fstab  # filled at the end: the kernel package refuses to install while a listed /boot is not mounted
 
 export FEATURES="-sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbox -userpriv -buildpkg -getbinpkg"
 EM="/xpy/usr/bin/emerge --color n --usepkgonly --binpkg-respect-use=y --with-bdeps=n --jobs=6 --backtrack=20"
@@ -37,6 +33,10 @@ $EM --oneshot sys-kernel/installkernel sys-apps/systemd
 mkdir -p /boot/EFI/{Linux,BOOT,systemd} /boot/loader
 $EM --noreplace $(cat /build/world) $(grep -v u-boot-vf2lt /build/world-board)
 $EM --update --deep --newuse @world
+
+# The UKI and the fallback copy embed the command line: regenerate them in case the kernel was already installed
+for k in /lib/modules/*/; do kernel-install add "$(basename "$k")" "$k/vmlinuz"; done
+grep -qF "$(cat /etc/kernel/cmdline)" /boot/vf2lt.env
 
 # --- systemd-boot (U-Boot starts the removable-media path, no EFI variables needed)
 cp /usr/lib/systemd/boot/efi/systemd-bootriscv64.efi /boot/EFI/BOOT/BOOTRISCV64.EFI
@@ -47,22 +47,38 @@ printf 'timeout 3\nconsole-mode keep\neditor yes\n' > /boot/loader/loader.conf
 printf '[zram0]\nzram-size = min(ram / 2, 4096)\ncompression-algorithm = zstd\n' > /etc/systemd/zram-generator.conf
 
 # --- users: initial passwords must be changed at the first login
-useradd -m -G wheel,audio,video,render,input,plugdev -s /bin/bash gentoo 2>/dev/null || useradd -m -G wheel,audio,video,input -s /bin/bash gentoo
-printf 'root:gentoo\ngentoo:gentoo\n' | chpasswd; chage -d 0 root; chage -d 0 gentoo
-printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/wheel; chmod 440 /etc/sudoers.d/wheel
+# The user name comes from target/ids (not part of the repository). The user changes the password at the
+# first graphical login (vf2lt-first-login), root at the first console login.
+U=${VF2LT_USER:-gentoo}
+id "$U" >/dev/null 2>&1 || useradd -m -u 1000 -G wheel,audio,video,render,input,plugdev -s /bin/bash "$U"
+printf 'root:gentoo\n%s:gentoo\n' "$U" | chpasswd; chage -d 0 root
+install -d -m 750 /etc/sudoers.d; printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/wheel; chmod 440 /etc/sudoers.d/wheel
 
 # --- LXQt preselected in SDDM, US keyboard for users created before the package was installed
 install -d -o sddm -g sddm -m 750 /var/lib/sddm
 install -o sddm -g sddm -m 600 /usr/share/vf2lt/sddm-state.conf /var/lib/sddm/state.conf
-install -D -m 644 /etc/skel/.config/kxkbrc /home/gentoo/.config/kxkbrc; chown -R gentoo: /home/gentoo/.config
+sed -i "s/^User=.*/User=$U/" /var/lib/sddm/state.conf
+install -D -m 644 /etc/skel/.config/kxkbrc "/home/$U/.config/kxkbrc"; : > "/home/$U/.config/vf2lt-initial-password"
+chown -R "$U:" "/home/$U/.config"
 
 # --- services
 systemctl set-default graphical.target
-systemctl enable sddm NetworkManager sshd bluetooth systemd-timesyncd vf2lt-firstboot serial-getty@ttyS0 power-profiles-daemon 2>&1 | grep -v Created || true
+# one by one: with a list, a single unknown unit keeps systemctl from enabling any of them
+# sshd stays off until the initial password is changed
+for u in sddm NetworkManager bluetooth systemd-timesyncd vf2lt-firstboot serial-getty@ttyS0 upower udisks2 \
+         systemd-boot-update; do  # the last one updates systemd-boot in /boot together with systemd
+  systemctl -q enable "$u"; systemctl -q is-enabled "$u"
+done
 systemctl disable systemd-networkd systemd-networkd-wait-online NetworkManager-wait-online 2>/dev/null || true
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
 
 $EM --noreplace sys-boot/u-boot-vf2lt
+
+cat > /etc/fstab <<F
+PARTUUID=$ROOT_PARTUUID  /      ext4  noatime,lazytime          0 1
+PARTUUID=$BOOT_PARTUUID  /boot  vfat  noatime,umask=0077        0 2
+tmpfs                                          /tmp   tmpfs nosuid,nodev,size=50%     0 0
+F
 
 # --- clean up: nothing of the build host may stay in the image
 : > /etc/machine-id; rm -f /var/lib/dbus/machine-id /var/lib/systemd/random-seed /etc/ssh/ssh_host_*

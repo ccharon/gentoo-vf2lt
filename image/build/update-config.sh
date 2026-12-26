@@ -1,0 +1,7 @@
+#!/bin/bash
+# PC, project directory: rebuild vf2lt-config after a change and refresh the target system (then make-image.sh).
+# Further arguments: packages whose new binaries must be installed again, e.g. sys-kernel/gentoo-kernel
+set -eo pipefail
+docker exec vf2lt-rv sh -c 'cp -rT /overlay /var/db/repos/vf2lt; exec /xpy/usr/bin/emerge --color n -B --nodeps --usepkg-exclude=app-admin/vf2lt-config app-admin/vf2lt-config'
+docker exec vf2lt-target sh -c ': > /etc/fstab; export FEATURES="-sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbox -getbinpkg -buildpkg"
+  cp -rT /overlay /var/db/repos/vf2lt; /xpy/usr/bin/emerge --color n --oneshot --nodeps --usepkgonly app-admin/vf2lt-config "$@" && exec bash /build/50-target.sh' sh "$@"
