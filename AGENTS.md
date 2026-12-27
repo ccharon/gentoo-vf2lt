@@ -52,6 +52,8 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
 - Display DC8200 (`verisilicon-dc`) + Innosilicon HDMI; GPU PowerVR BXE-4-32 (`powervr`). These are
   **two DRM devices**: one scans out, the other renders. Mesa connects them through kmsro.
 - GPU DMA is non-coherent and needs the XPbmtUC erratum code (patches 0016, 0049-0051, 0056).
+- CPU caches are not coherent with GPU and display. Black or stale 16x1 pixel dashes mean a missing cache flush;
+  `/dev/udmabuf` is blocked for this reason (`docs/patches.md`, section KWin).
 - Wi-Fi AIC8800D80 on SDIO (`c8a1:0082`), reset on `sysgpio 33`. The driver has no Bluetooth.
   WPA2 works (tested on 5 GHz); **WPA3 (SAE) does not** (association rejected with status 53). NetworkManager
   therefore gets `wifi-sec.pmf=1` from `50-vf2lt-wifi.conf`, otherwise it picks SAE on mixed WPA2/WPA3 networks. After

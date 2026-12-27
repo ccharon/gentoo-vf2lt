@@ -1,0 +1,5 @@
+# KWin hands the memory of client windows to the GPU through /dev/udmabuf. The GPU of the JH7110 does not see the CPU
+# cache, but the kernel treats the udmabuf device as cache coherent and never flushes the cache for it. The GPU then
+# reads stale memory: thin black dashes on the screen. Without access KWin copies the window contents instead.
+# Must sort after 70-uaccess.rules and before 73-seat-late.rules. Details: docs/patches.md, section KWin.
+KERNEL=="udmabuf", SUBSYSTEM=="misc", TAG-="uaccess", OWNER="root", GROUP="root", MODE="0600"

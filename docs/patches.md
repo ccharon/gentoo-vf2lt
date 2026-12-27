@@ -138,6 +138,24 @@ port), and only then bisect, starting with 0112 and 0113.
 No patch needed. OPV carries "check supported blend mode" for 6.3.6; `kwin-6.7.6` already checks it
 (`drm_pipeline.cpp`, `hasEnum(PreMultiplied)`). Escape hatch for a black screen: `KWIN_DRM_NO_AMS=1`.
 
+### No udmabuf (`72-vf2lt-udmabuf.rules` in `vf2lt-config`)
+
+Symptom: thin black dashes that appear and vanish whenever the screen changes. Each is one CPU cache line (64 bytes: 16
+pixels wide, one row high, aligned).
+
+- KWin wraps the shared memory of software-rendered windows in a dma-buf (`/dev/udmabuf`, `ShmClientBuffer`) and lets
+  the GPU read it without a copy. It does ask for the cache flush with `DMA_BUF_IOCTL_SYNC`.
+- The kernel flushes for the udmabuf misc device (`dma_sync_sgtable_for_device()` in `drivers/dma-buf/udmabuf.c`).
+  That device has no device tree node, so no `dma-noncoherent`, and riscv defaults to coherent
+  (`ARCH_DMA_DEFAULT_COHERENT`): the flush does nothing. The GPU reads zeros where data is still in the CPU cache.
+- KWin cycles through several buffers. A dash stays in one of them until the place is repainted, so mouse and keyboard
+  only make it visible.
+
+The udev rule takes the access away, KWin falls back to copying. Do not remove the rule before the kernel handles
+udmabuf on non-coherent systems. Test: `getfacl /dev/udmabuf` shows no user entry, and
+`ls -l /proc/$(pgrep -x kwin_wayland)/fd` does not list it. A proper fix belongs into the kernel (not written yet). Any
+other program that shares CPU memory with the GPU through udmabuf would have the same problem.
+
 ## kscreenlocker (`kde-plasma/kscreenlocker`, overlay fork)
 
 `fallback-without-plasma-workspace.patch` (**local**): removes the "switch user" button from the

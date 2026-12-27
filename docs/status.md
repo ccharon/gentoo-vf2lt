@@ -12,7 +12,7 @@ on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | open |
 | U-Boot for SPI (optional) | 2026.10 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes) | `vf2lt-flash-spi` open (tested on simulated flash) |
-| HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works, with the dashes described below |
+| HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
 | HDMI audio | - | yes | cannot be emulated | open |
 
@@ -39,12 +39,6 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Known limits
 
-- Open problem: thin black horizontal dashes flash up when something changes on the screen. They are in the frame buffer
-  (read back from memory): single cache lines, 16 pixels wide, one row high, aligned to 64 bytes. KWin cycles
-  through three buffers; in the case examined only one of them had dashes, which stayed there until KWin repainted
-  that place. So every buffer change shows them, the input itself probably does not create them.
-  Seen to appear only together with a buffer change. Not reproduced outside the session: full and partial redraws,
-  new textures, memory load, fresh display buffers. Cause unknown.
 - HDMI output: 4K at 30 Hz or 1440p at 60 Hz at most (board specification, patch 0058).
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
@@ -55,6 +49,8 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-27: `vf2lt-config-3`: thin black dashes on the screen fixed by denying access to `/dev/udmabuf`
+  (explanation in `docs/patches.md`, section KWin). Confirmed by eye and by reading back KWin's buffers.
 - 2026-12-27: Mesa: 127 patches instead of 7 (`docs/patches.md`), about nine times faster. The first build of it
   crashed KWin when windows opened, because of push descriptors that are new in Mesa 26.3; fixed in patch 0127.
 - 2026-12-27: `vf2lt-config-2`: CPU governor `schedutil` (the kernel default left the CPU at 625 MHz), KWin
