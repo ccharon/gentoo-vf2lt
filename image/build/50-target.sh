@@ -44,7 +44,7 @@ cp /usr/lib/systemd/boot/efi/systemd-bootriscv64.efi /boot/EFI/systemd/
 printf 'timeout 3\nconsole-mode keep\neditor yes\n' > /boot/loader/loader.conf
 
 # --- compressed swap in RAM
-printf '[zram0]\nzram-size = min(ram / 2, 4096)\ncompression-algorithm = zstd\n' > /etc/systemd/zram-generator.conf
+printf '[zram0]\nzram-size = min(ram / 2, 4096)\ncompression-algorithm = lz4\n' > /etc/systemd/zram-generator.conf
 
 # --- users: initial passwords must be changed at the first login
 # The user name comes from target/ids (not part of the repository). The user changes the password at the

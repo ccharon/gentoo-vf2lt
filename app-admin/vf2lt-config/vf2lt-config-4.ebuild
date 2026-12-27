@@ -52,6 +52,9 @@ src_install() {
 	insinto /usr/lib/NetworkManager/conf.d
 	newins "${FILESDIR}/nm-wifi.conf" 50-vf2lt-wifi.conf
 	newtmpfiles "${FILESDIR}/cpufreq.conf" vf2lt-cpufreq.conf
+	newtmpfiles "${FILESDIR}/thp.conf" vf2lt-thp.conf
+	insinto /usr/lib/sysctl.d
+	newins "${FILESDIR}/sysctl.conf" 60-vf2lt.conf
 	udev_dorules "${FILESDIR}/72-vf2lt-udmabuf.rules"
 
 	# same look for GTK programs
@@ -74,7 +77,7 @@ src_install() {
 }
 
 pkg_postinst() {
-	tmpfiles_process vf2lt-cpufreq.conf
+	tmpfiles_process vf2lt-cpufreq.conf vf2lt-thp.conf
 	udev_reload
 	if [[ -z ${ROOT} ]] && type -P dconf >/dev/null; then
 		dconf update

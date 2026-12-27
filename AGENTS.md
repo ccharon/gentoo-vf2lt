@@ -35,7 +35,7 @@ patch with origin and purpose).
 | `sys-boot/vf2lt-boot` | `boot.scr`, `vf2_uEnv.txt`, kernel-install hooks, `uki.conf` | package |
 | `sys-boot/u-boot-vf2lt` | mainline U-Boot + OpenSBI (files only, flashes nothing) | package |
 | `sys-firmware/*` | GPU and Wi-Fi firmware | packages |
-| `app-admin/vf2lt-config` | SDDM/KWin/GPU environment, SSD transfer, partition growth | package |
+| `app-admin/vf2lt-config` | SDDM/KWin/GPU environment, CPU governor and memory settings, SSD transfer, partition growth | package |
 | `image/rootfs/etc/portage` | template for `/etc/portage` | copied at image build, then synced by hand |
 | `image/rootfs/etc/kernel/config.d/50-vf2lt.config` | kernel options | same |
 | `image/build` | image build scripts for the PC | PC only |

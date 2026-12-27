@@ -64,6 +64,11 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-27: `vf2lt-config-4`: transparent huge pages `always`, `vm.page-cluster=0`; zram uses lz4 instead of zstd
+  (`/etc/systemd/zram-generator.conf`, written by `image/build/50-target.sh`). Measured on the board with small test
+  programs: first use of 256 MiB takes 255 instead of 780 ms with 2 MiB pages, a random access 181 instead of 250 ns.
+  4 KiB blocks of shared libraries: lz4 packs 46 MB/s and unpacks 110 MB/s (ratio 2.06), zstd 17 and 31 MB/s (2.34).
+  The effect of `page-cluster` was not measured, and the settings have not yet run together on the board.
 - 2026-12-27: U-Boot 2026.10-r2: console and systemd-boot menu on HDMI, USB keyboard, patches 0002 to 0005
   (`docs/patches.md`, section U-Boot). Tested on the board, loaded from the SSD by the flashed -r1: 10 of 10 Linux boots
   with a picture before patch 0005 was added, 5 of 5 with all patches. Then the background color was changed to black
