@@ -11,7 +11,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Mesa | 26.3.2 + 127 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
-| U-Boot for SPI (optional) | 2026.10-r1 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes) | flashed with `vf2lt-flash-spi`, read back, boots the SSD |
+| U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2: menu on HDMI and USB keyboard work, started by the U-Boot in the flash, not flashed yet. -r1 is flashed and boots the SSD |
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
 | Ethernet | - | yes | cannot be emulated | 1 Gbit/s link, about 1 % receive errors, see Known limits |
@@ -43,9 +43,14 @@ Copying memory with the CPU reaches about 496 MB/s.
 - HDMI output: 4K at 30 Hz or 1440p at 60 Hz at most (board specification, patch 0058).
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
-- No boot text on the monitor: the factory U-Boot shows its logo but prints to the serial port only. Mainline U-Boot
-  2026.10 has no display driver for the JH7110, so not even the logo appears with it, and the systemd-boot menu is
-  only on the serial port. The kernel shows its messages from about 1.2 s after its start.
+- Boot text and the systemd-boot menu appear on the monitor from U-Boot 2026.10-r2 on, always with 1920x1080 at 60 Hz.
+  A monitor that cannot show this mode stays dark until Linux starts. The factory U-Boot and -r1 use the serial port only.
+- U-Boot looks for USB devices once at its start. A keyboard behind a KVM switch must be connected to the board by then,
+  and it does not come back in the menu after switching away.
+- The monitor sometimes finds no signal after Linux switches from 1920x1080 to 2560x1440: seen once at a boot and in the
+  second of 10 planned restarts of SDDM, one monitor, one cable. The registers of the HDMI transmitter were the same with
+  and without a picture. Pulling the cable for some seconds helped, switching the monitor off and on did not. Cause
+  open (cable, signal strength, or too short a pause).
 - Ethernet receives with errors: about 1 % of the packets (`rx_errors`), 32 to 34 Mbit/s towards the board, 590 to 660
   from it (the PC was on Wi-Fi). Same with the factory U-Boot and with 2026.10-r1, so U-Boot is not the cause. Only one
   cable tried; next suspect is the RX delay of the YT8531 PHY in the device tree.
@@ -59,6 +64,11 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-27: U-Boot 2026.10-r2: console and systemd-boot menu on HDMI, USB keyboard, patches 0002 to 0005
+  (`docs/patches.md`, section U-Boot). Tested on the board, loaded from the SSD by the flashed -r1: 10 of 10 Linux boots
+  with a picture before patch 0005 was added, 5 of 5 with all patches. Then the background color was changed to black
+  (no white flash after the menu); with this last version Linux came up in all boots, one of them with the resolution
+  problem described in Known limits. Also tested: KVM switched away and back in the menu, boot without a monitor.
 - 2026-12-27: Kernel 7.3.11 rebuilt with the HDMI drivers built in: text console after 1.2 s instead of 7.6 s. The GPU
   driver stays a module (needs its firmware from the root file system) and is ready 2 s before SDDM starts.
 - 2026-12-27: Mainline U-Boot 2026.10-r1 replaces the factory U-Boot in the SPI flash. `-r1` switches on the power of the

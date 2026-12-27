@@ -1,0 +1,649 @@
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Subject: [PATCH 2/5] video: add an HDMI frame buffer for the StarFive JH7110
+
+Show the U-Boot console and the EFI menu on the HDMI connector and accept a
+USB keyboard, so that a boot entry can be chosen without a serial cable.
+
+The driver always sets 1920x1080 at 60 Hz. The register sequences come from
+the U-Boot sources of StarFive. Waiting for the PLLs has a time limit, and
+a failure leaves the serial console working. The output is switched off
+before the operating system starts.
+
+Frame buffers in RAM are now reserved in the EFI memory map. Otherwise the
+operating system could use the memory while something still draws into it.
+
+[vf2lt: local patch, not sent upstream]
+---
+diff --git a/arch/riscv/dts/starfive-visionfive2-u-boot.dtsi b/arch/riscv/dts/starfive-visionfive2-u-boot.dtsi
+index 4c86d285..e923aa52 100644
+--- a/arch/riscv/dts/starfive-visionfive2-u-boot.dtsi
++++ b/arch/riscv/dts/starfive-visionfive2-u-boot.dtsi
+@@ -8,6 +8,14 @@
+ 		memory-controller@15700000 {
+ 			clock-frequency = <2133>; /* FIXME: delete property and implement CCF */
+ 		};
++
++		/* Simple frame buffer of U-Boot, not a binding of Linux */
++		hdmi-fb@29400000 {
++			compatible = "starfive,jh7110-hdmi-fb";
++			reg = <0x0 0x29400000 0x0 0x2800>,
++			      <0x0 0x29590000 0x0 0x4000>;
++			bootph-some-ram;
++		};
+ 	};
+ };
+ 
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index 15000e21..8f372f56 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -952,6 +952,17 @@ config VIDEO_SEPS525
+ source "drivers/video/zynqmp/Kconfig"
+ source "drivers/video/nexell/Kconfig"
+ 
++config VIDEO_JH7110_HDMI
++	bool "HDMI frame buffer on the StarFive JH7110"
++	depends on STARFIVE_JH7110
++	select VIDEO_DAMAGE
++	select SYS_DEVICE_NULLDEV
++	help
++	  Show the U-Boot console and the EFI graphics output on the HDMI
++	  connector of JH7110 boards, always with 1920x1080 at 60 Hz. The
++	  output is switched off before the operating system starts. It is
++	  also switched on if no monitor is connected.
++
+ config CONSOLE_SCROLL_LINES
+ 	int "Number of lines to scroll the console by"
+ 	default 1
+diff --git a/drivers/video/Makefile b/drivers/video/Makefile
+index 082b8967..5785ab5b 100644
+--- a/drivers/video/Makefile
++++ b/drivers/video/Makefile
+@@ -68,6 +68,7 @@ obj-$(CONFIG_VIDEO_LCD_MOT) += mot-panel.o
+ obj-$(CONFIG_VIDEO_LCD_NOVATEK_NT35510) += novatek-nt35510.o
+ obj-$(CONFIG_VIDEO_LCD_ORISETECH_OTM8009A) += orisetech_otm8009a.o
+ obj-$(CONFIG_VIDEO_LCD_RAYDIUM_RM68200) += raydium-rm68200.o
++obj-$(CONFIG_VIDEO_JH7110_HDMI) += jh7110_hdmi_fb.o
+ obj-$(CONFIG_VIDEO_LCD_RENESAS_R61307) += renesas-r61307.o
+ obj-$(CONFIG_VIDEO_LCD_RENESAS_R69328) += renesas-r69328.o
+ obj-$(CONFIG_VIDEO_LCD_SAMSUNG_LTL106HL02) += samsung-ltl106hl02.o
+diff --git a/drivers/video/jh7110_hdmi_fb.c b/drivers/video/jh7110_hdmi_fb.c
+new file mode 100644
+index 00000000..d603059f
+--- /dev/null
++++ b/drivers/video/jh7110_hdmi_fb.c
+@@ -0,0 +1,501 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Fixed 1920x1080 at 60 Hz frame buffer on the HDMI output of the StarFive JH7110
++ *
++ * The register sequences come from the U-Boot sources of StarFive:
++ *
++ * Display controller, drivers/video/starfive/sf_vop.c (GPL-2.0):
++ * Copyright (c) 2017 Theobroma Systems Design und Consulting GmbH
++ * Copyright (c) 2015 Google, Inc
++ * Copyright 2014 Rockchip Inc.
++ *
++ * HDMI PHY, drivers/video/starfive/sf_hdmi.c (GPL-2.0+):
++ * Copyright (c) 2023 keith.zhao@starfivetech.com
++ *
++ * Register names come from the Linux drivers drm/verisilicon and
++ * phy-jh7110-inno-hdmi.
++ *
++ * The monitor is not asked for its modes, and a missing hot plug signal is
++ * ignored: a KVM switch may show another computer while the board starts.
++ *
++ * The driver switches the video output domain on by itself and off again before
++ * the operating system starts. No other driver in U-Boot uses that domain.
++ */
++
++#include <dm.h>
++#include <iomux.h>
++#include <log.h>
++#include <stdio_dev.h>
++#include <video.h>
++#include <asm/io.h>
++#include <dm/ofnode.h>
++#include <dt-bindings/clock/starfive,jh7110-crg.h>
++#include <dt-bindings/power/starfive,jh7110-pmu.h>
++#include <dt-bindings/reset/starfive,jh7110-crg.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/iopoll.h>
++
++#define XRES			1920
++#define YRES			1080
++
++/* Power management unit */
++#define PMU_TURN_ON		0x0c
++#define PMU_TURN_OFF		0x10
++#define PMU_ENCOURAGE		0x44
++#define PMU_CURR_MODE		0x80
++
++/* Clock and reset generators: one word per clock */
++#define CRG_CLK_ENABLE		BIT(31)
++#define CRG_CLK_MUX_MASK	GENMASK(29, 24)
++#define CRG_CLK_DIV_MASK	GENMASK(23, 0)
++#define SYSCRG_RST_ASSERT	0x2f8
++#define SYSCRG_RST_STATUS	0x308
++#define VOUTCRG_RST_ASSERT	0x48
++#define VOUTCRG_RST_STATUS	0x4c
++
++/* PLL2 runs at 1188 MHz, the pixel clock of 1080p60 is 148.5 MHz */
++#define PIXEL_CLK_DIV		8
++
++/* Display controller */
++#define DC_CHIP_REV		0x0024
++#define DC_FB_ADDRESS		0x1400
++#define DC_PANEL_CONFIG		0x1418
++#define DC_PANEL_CONFIG_STOPPED	0x111	/* outputs on, bit 12 (running) off */
++#define DC_FB_CONFIG_EX		0x1cc0
++#define DC_FB_CONFIG_EX_COMMIT	BIT(12)	/* bit 13 (plane enable) off */
++#define DC_PANEL_START		0x1ccc
++#define DC_PANEL_CONFIG_EX	0x2518
++#define DC_PANEL_CONFIG_EX_COMMIT	BIT(0)
++
++/* Flush one line of the level 2 cache to memory, by physical address */
++#define CCACHE_BASE		0x02010000
++#define CCACHE_FLUSH64		0x200
++#define CCACHE_LINE		64
++
++struct jh7110_fb_priv {
++	void __iomem *dc;
++	void __iomem *hdmi;
++	void __iomem *syscrg;
++	void __iomem *voutcrg;
++	void __iomem *pmu;
++};
++
++struct reg_val {
++	u16 reg;
++	u32 val;
++};
++
++/*
++ * 1920x1080, XRGB8888, linear, stride 7680, output 0; address set separately.
++ * 0x1528 is the background color, shown when the plane is off. It is black here;
++ * the vendor value 0xdeadbeef gave a bright flash at the end.
++ */
++static const struct reg_val dc_1080p60_before_addr[] = {
++	{ 0x0014, 0xc0001fff }, { 0x1cc0, 0x00002000 }, { 0x1800, 0x00000000 },
++	{ 0x24d8, 0x00000000 }, { 0x24e0, 0x021c0780 }, { 0x1810, 0x021c0780 },
++};
++
++static const struct reg_val dc_1080p60[] = {
++	{ 0x1408, 0x00001e00 }, { 0x1ce8, 0x00000f61 }, { 0x2510, 0x00002042 },
++	{ 0x2508, 0x808a3156 }, { 0x2500, 0x8008e1b2 }, { 0x1518, 0x18000000 },
++	{ 0x1cc0, 0x00003000 }, { 0x1540, 0x00060000 }, { 0x2540, 0x00000001 },
++	{ 0x1540, 0x80060000 }, { 0x1544, 0x00060000 }, { 0x2544, 0x00000002 },
++	{ 0x1544, 0x80060000 }, { 0x1548, 0x00060000 }, { 0x2548, 0x0000000c },
++	{ 0x1548, 0x80060000 }, { 0x154c, 0x00060000 }, { 0x254c, 0x0000000d },
++	{ 0x154c, 0x80060000 }, { 0x2518, 0x00000001 }, { 0x1a28, 0x00000000 },
++	{ 0x1430, 0x08980780 }, { 0x1438, 0x440207d8 }, { 0x1440, 0x04650438 },
++	{ 0x1448, 0x4220843c }, { 0x14b0, 0x00000000 }, { 0x1cd0, 0x000000d2 },
++	{ 0x14b8, 0x00000005 }, { 0x14d0, 0x00000052 }, { 0x1528, 0x00000000 },
++	{ 0x1418, 0x00001111 }, { 0x1410, 0x00000000 }, { 0x2518, 0x00000000 },
++	{ 0x1468, 0x00200024 }, { 0x1484, 0x00000000 }, { 0x1468, 0x00200024 },
++	{ 0x24e8, 0x00000c24 }, { 0x24fc, 0x00000000 }, { 0x24e8, 0x00000c24 },
++	{ 0x1ccc, 0x00000001 },
++};
++
++/* HDMI PHY: pre-PLL and post-PLL for 148.5 MHz from the 24 MHz oscillator */
++static const struct reg_val hdmi_pll_1080p60[] = {
++	{ 0x1a0, 0x01 }, { 0x1aa, 0x0f }, { 0x1a1, 0x01 }, { 0x1a2, 0xf0 },
++	{ 0x1a3, 0x63 }, { 0x1a4, 0x15 }, { 0x1a5, 0x41 }, { 0x1a6, 0x42 },
++	{ 0x1ab, 0x01 }, { 0x1ac, 0x14 }, { 0x1ad, 0x01 }, { 0x1aa, 0x0e },
++	{ 0x1a0, 0x00 },
++};
++
++/* HDMI transmitter: AVI info frame with video format 16 (1080p60), normal mode */
++static const struct reg_val hdmi_tx_1080p60[] = {
++	{ 0x9f, 0x06 }, { 0xa0, 0x82 }, { 0xa2, 0x0d }, { 0xa3, 0x00 },
++	{ 0xa4, 0x00 }, { 0xa5, 0x08 }, { 0xa6, 0x70 }, { 0xa7, 0x10 },
++	{ 0xc9, 0x10 },
++};
++
++static const u8 sys_clks[] = {
++	JH7110_SYSCLK_VOUT_SRC, JH7110_SYSCLK_VOUT_TOP_AXI,
++	JH7110_SYSCLK_VOUT_TOP_AHB, JH7110_SYSCLK_VOUT_TOP_HDMITX0_MCLK,
++};
++
++static const u8 vout_clks[] = {
++	JH7110_VOUTCLK_DC8200_PIX0, JH7110_VOUTCLK_DC8200_PIX1,
++	JH7110_VOUTCLK_DC8200_AXI, JH7110_VOUTCLK_DC8200_CORE,
++	JH7110_VOUTCLK_DC8200_AHB, JH7110_VOUTCLK_HDMI_TX_SYS,
++	JH7110_VOUTCLK_HDMI_TX_MCLK, JH7110_VOUTCLK_HDMI_TX_BCLK,
++};
++
++static const u8 vout_rsts[] = {
++	JH7110_VOUTRST_DC8200_AXI, JH7110_VOUTRST_DC8200_CORE,
++	JH7110_VOUTRST_DC8200_AHB, JH7110_VOUTRST_HDMI_TX_HDMI,
++};
++
++static u32 hdmi_read(struct jh7110_fb_priv *priv, uint reg)
++{
++	return readl(priv->hdmi + reg * 4);
++}
++
++static void hdmi_write(struct jh7110_fb_priv *priv, uint reg, u32 val)
++{
++	writel(val, priv->hdmi + reg * 4);
++}
++
++static int power_switch(struct jh7110_fb_priv *priv, bool on)
++{
++	u32 mask = BIT(JH7110_PD_VOUT);
++	u32 val;
++
++	writel(mask, priv->pmu + (on ? PMU_TURN_ON : PMU_TURN_OFF));
++	writel(0xff, priv->pmu + PMU_ENCOURAGE);
++	writel(on ? 0x05 : 0x0a, priv->pmu + PMU_ENCOURAGE);
++	writel(on ? 0x50 : 0xa0, priv->pmu + PMU_ENCOURAGE);
++
++	return readl_poll_timeout(priv->pmu + PMU_CURR_MODE, val,
++				  !!(val & mask) == on, 100000);
++}
++
++static void clk_switch(void __iomem *crg, uint id, bool on)
++{
++	clrsetbits_le32(crg + id * 4, CRG_CLK_ENABLE, on ? CRG_CLK_ENABLE : 0);
++}
++
++/* A status bit is 0 while its reset is active */
++static int rst_switch(void __iomem *assert, void __iomem *status, uint id,
++		      bool on)
++{
++	u32 mask = BIT(id % 32);
++	uint offset = id / 32 * 4;
++	u32 val;
++
++	clrsetbits_le32(assert + offset, mask, on ? mask : 0);
++
++	return readl_poll_timeout(status + offset, val, !(val & mask) == on,
++				  1000);
++}
++
++static int sys_rst(struct jh7110_fb_priv *priv, uint id, bool on)
++{
++	return rst_switch(priv->syscrg + SYSCRG_RST_ASSERT,
++			  priv->syscrg + SYSCRG_RST_STATUS, id, on);
++}
++
++static int vout_rst(struct jh7110_fb_priv *priv, uint id, bool on)
++{
++	return rst_switch(priv->voutcrg + VOUTCRG_RST_ASSERT,
++			  priv->voutcrg + VOUTCRG_RST_STATUS, id, on);
++}
++
++/* An access to the domain without power or clock hangs the bus: order matters */
++static void domain_off(struct jh7110_fb_priv *priv)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(vout_rsts); i++)
++		vout_rst(priv, vout_rsts[i], true);
++	for (i = 0; i < ARRAY_SIZE(vout_clks); i++)
++		clk_switch(priv->voutcrg, vout_clks[i], false);
++
++	sys_rst(priv, JH7110_SYSRST_VOUT_TOP_SRC, true);
++	for (i = 0; i < ARRAY_SIZE(sys_clks); i++)
++		clk_switch(priv->syscrg, sys_clks[i], false);
++	sys_rst(priv, JH7110_SYSRST_NOC_BUS_DISP_AXI, true);
++	clk_switch(priv->syscrg, JH7110_SYSCLK_NOC_BUS_DISP_AXI, false);
++
++	power_switch(priv, false);
++}
++
++static int domain_on(struct jh7110_fb_priv *priv)
++{
++	int ret, i;
++
++	ret = power_switch(priv, true);
++	if (ret)
++		return ret;
++	mdelay(50);
++
++	clk_switch(priv->syscrg, JH7110_SYSCLK_NOC_BUS_DISP_AXI, true);
++	ret = sys_rst(priv, JH7110_SYSRST_NOC_BUS_DISP_AXI, false);
++	if (ret)
++		goto err_noc;
++	for (i = 0; i < ARRAY_SIZE(sys_clks); i++)
++		clk_switch(priv->syscrg, sys_clks[i], true);
++	ret = sys_rst(priv, JH7110_SYSRST_VOUT_TOP_SRC, false);
++	if (ret)
++		goto err_noc;
++
++	/* From here on the registers of the domain can be accessed */
++	clrsetbits_le32(priv->voutcrg + JH7110_VOUTCLK_DC8200_PIX * 4,
++			CRG_CLK_DIV_MASK, PIXEL_CLK_DIV);
++	/* Pixel clock from the divider above (0), not from the HDMI PHY (1) */
++	clrbits_le32(priv->voutcrg + JH7110_VOUTCLK_DC8200_PIX0 * 4,
++		     CRG_CLK_MUX_MASK);
++	for (i = 0; i < ARRAY_SIZE(vout_clks); i++)
++		clk_switch(priv->voutcrg, vout_clks[i], true);
++	for (i = 0; i < ARRAY_SIZE(vout_rsts); i++) {
++		ret = vout_rst(priv, vout_rsts[i], false);
++		if (ret) {
++			domain_off(priv);
++			return ret;
++		}
++	}
++
++	return 0;
++
++err_noc:
++	for (i = 0; i < ARRAY_SIZE(sys_clks); i++)
++		clk_switch(priv->syscrg, sys_clks[i], false);
++	clk_switch(priv->syscrg, JH7110_SYSCLK_NOC_BUS_DISP_AXI, false);
++	power_switch(priv, false);
++
++	return ret;
++}
++
++static int hdmi_wait_pll(struct jh7110_fb_priv *priv)
++{
++	u32 val;
++	int ret;
++
++	ret = readl_poll_timeout(priv->hdmi + 0x1a9 * 4, val, val & 1, 100000);
++	if (ret)
++		return ret;
++
++	return readl_poll_timeout(priv->hdmi + 0x1af * 4, val, val & 1, 100000);
++}
++
++static int hdmi_on(struct jh7110_fb_priv *priv)
++{
++	int ret, i;
++
++	/* bias, receiver sense */
++	hdmi_write(priv, 0x1b0, hdmi_read(priv, 0x1b0) | BIT(2));
++	hdmi_write(priv, 0x1cc, 0x0f);
++	/* transmitter off while the PLLs change */
++	hdmi_write(priv, 0x00, 0x63);
++
++	for (i = 0; i < ARRAY_SIZE(hdmi_pll_1080p60); i++)
++		hdmi_write(priv, hdmi_pll_1080p60[i].reg,
++			   hdmi_pll_1080p60[i].val);
++	ret = hdmi_wait_pll(priv);
++	if (ret)
++		return ret;
++
++	/* LDO, serializer */
++	hdmi_write(priv, 0x1b4, 0x07);
++	hdmi_write(priv, 0x1be, 0x70);
++
++	for (i = 0; i < ARRAY_SIZE(hdmi_tx_1080p60); i++)
++		hdmi_write(priv, hdmi_tx_1080p60[i].reg,
++			   hdmi_tx_1080p60[i].val);
++
++	/* transmitter and TMDS drivers on, then synchronise the data path */
++	hdmi_write(priv, 0x00, 0x61);
++	hdmi_write(priv, 0x1b2, 0x8f);
++	mdelay(50);
++	hdmi_write(priv, 0xce, 0x00);
++	hdmi_write(priv, 0xce, 0x01);
++
++	return 0;
++}
++
++static void hdmi_off(struct jh7110_fb_priv *priv)
++{
++	hdmi_write(priv, 0x1b2, 0x00);
++	hdmi_write(priv, 0x1be, 0x00);
++	hdmi_write(priv, 0x1b4, 0x00);
++	hdmi_write(priv, 0x1a0, 0x01);
++	hdmi_write(priv, 0x1aa, 0x01);
++	hdmi_write(priv, 0x1cc, 0x00);
++	hdmi_write(priv, 0x1b0, 0x00);
++}
++
++static void dc_on(struct jh7110_fb_priv *priv, u32 fb)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(dc_1080p60_before_addr); i++)
++		writel(dc_1080p60_before_addr[i].val,
++		       priv->dc + dc_1080p60_before_addr[i].reg);
++	writel(fb, priv->dc + DC_FB_ADDRESS);
++	for (i = 0; i < ARRAY_SIZE(dc_1080p60); i++)
++		writel(dc_1080p60[i].val, priv->dc + dc_1080p60[i].reg);
++}
++
++/*
++ * The plane has to be switched off with a commit and a valid address first. If
++ * the bus port or the domain is reset while the controller still reads memory,
++ * the port hangs until the SoC is reset, and the screen stays black under Linux.
++ */
++static void dc_off(struct jh7110_fb_priv *priv)
++{
++	writel(DC_FB_CONFIG_EX_COMMIT, priv->dc + DC_FB_CONFIG_EX);
++	/* takes effect with the next frame */
++	mdelay(40);
++
++	writel(0, priv->dc + DC_PANEL_START);
++	writel(DC_PANEL_CONFIG_STOPPED, priv->dc + DC_PANEL_CONFIG);
++	writel(DC_PANEL_CONFIG_EX_COMMIT, priv->dc + DC_PANEL_CONFIG_EX);
++	mdelay(40);
++}
++
++/*
++ * The display controller does not see the CPU caches. The cache has a register
++ * that writes back one line; CMO instructions do not exist on the U74.
++ */
++static int jh7110_fb_sync(struct udevice *dev)
++{
++	struct video_priv *uc_priv = dev_get_uclass_priv(dev);
++	void __iomem *flush = (void __iomem *)(CCACHE_BASE + CCACHE_FLUSH64);
++	ulong fb = (ulong)uc_priv->fb;
++	ulong start, end;
++	int y;
++
++	if (!uc_priv->damage.xend || !uc_priv->damage.yend)
++		return 0;
++
++	mb();
++	for (y = uc_priv->damage.ystart; y < uc_priv->damage.yend; y++) {
++		start = fb + y * uc_priv->line_length;
++		end = start + uc_priv->damage.xend * 4;
++		start += uc_priv->damage.xstart * 4;
++		for (start &= ~(CCACHE_LINE - 1UL); start < end;
++		     start += CCACHE_LINE)
++			__raw_writeq(start, flush);
++	}
++	mb();
++
++	/* all written back: do not flush the same area again */
++	uc_priv->damage.xstart = uc_priv->xsize;
++	uc_priv->damage.ystart = uc_priv->ysize;
++	uc_priv->damage.xend = 0;
++	uc_priv->damage.yend = 0;
++
++	return 0;
++}
++
++static int map_by_compatible(const char *compat, void __iomem **ptr)
++{
++	ofnode node = ofnode_by_compatible(ofnode_null(), compat);
++	fdt_addr_t addr;
++
++	if (!ofnode_valid(node))
++		return -ENODEV;
++	addr = ofnode_get_addr(node);
++	if (addr == FDT_ADDR_T_NONE)
++		return -EINVAL;
++	*ptr = (void __iomem *)addr;
++
++	return 0;
++}
++
++static int jh7110_fb_probe(struct udevice *dev)
++{
++	struct video_uc_plat *plat = dev_get_uclass_plat(dev);
++	struct video_priv *uc_priv = dev_get_uclass_priv(dev);
++	struct jh7110_fb_priv *priv = dev_get_priv(dev);
++	int ret;
++
++	/* The frame buffer is allocated after relocation, below 4 GiB */
++	if (!plat->base || upper_32_bits(plat->base + plat->size - 1))
++		return -EINVAL;
++
++	priv->dc = dev_read_addr_index_ptr(dev, 0);
++	priv->hdmi = dev_read_addr_index_ptr(dev, 1);
++	if (!priv->dc || !priv->hdmi)
++		return -EINVAL;
++	ret = map_by_compatible("starfive,jh7110-syscrg", &priv->syscrg);
++	if (!ret)
++		ret = map_by_compatible("starfive,jh7110-voutcrg",
++					&priv->voutcrg);
++	if (!ret)
++		ret = map_by_compatible("starfive,jh7110-pmu", &priv->pmu);
++	if (ret)
++		return ret;
++
++	ret = domain_on(priv);
++	if (ret) {
++		log_err("HDMI: power domain failed (%d)\n", ret);
++		return ret;
++	}
++	log_debug("DC revision %x\n", readl(priv->dc + DC_CHIP_REV));
++
++	ret = hdmi_on(priv);
++	if (ret) {
++		log_err("HDMI: PLL does not lock (%d)\n", ret);
++		hdmi_off(priv);
++		domain_off(priv);
++		return ret;
++	}
++	dc_on(priv, plat->base);
++
++	uc_priv->xsize = XRES;
++	uc_priv->ysize = YRES;
++	uc_priv->bpix = VIDEO_BPP32;
++	uc_priv->format = VIDEO_X8R8G8B8;
++
++	return 0;
++}
++
++static int jh7110_fb_remove(struct udevice *dev)
++{
++	struct jh7110_fb_priv *priv = dev_get_priv(dev);
++	struct stdio_dev *sdev;
++
++	/* The text console on this device is gone, nobody may print to it */
++	iomux_replace_device(stdout, "vidconsole", "nulldev");
++	iomux_replace_device(stderr, "vidconsole", "nulldev");
++	sdev = stdio_get_by_name("vidconsole");
++	if (sdev)
++		stdio_deregister_dev(sdev, true);
++
++	dc_off(priv);
++	hdmi_off(priv);
++	domain_off(priv);
++
++	return 0;
++}
++
++static int jh7110_fb_bind(struct udevice *dev)
++{
++	struct video_uc_plat *plat = dev_get_uclass_plat(dev);
++
++	plat->size = XRES * YRES * 4;
++
++	return 0;
++}
++
++static const struct video_ops jh7110_fb_ops = {
++	.video_sync	= jh7110_fb_sync,
++};
++
++static const struct udevice_id jh7110_fb_ids[] = {
++	{ .compatible = "starfive,jh7110-hdmi-fb" },
++	{ }
++};
++
++U_BOOT_DRIVER(jh7110_hdmi_fb) = {
++	.name		= "jh7110_hdmi_fb",
++	.id		= UCLASS_VIDEO,
++	.of_match	= jh7110_fb_ids,
++	.ops		= &jh7110_fb_ops,
++	.bind		= jh7110_fb_bind,
++	.probe		= jh7110_fb_probe,
++	.remove		= jh7110_fb_remove,
++	.priv_auto	= sizeof(struct jh7110_fb_priv),
++	/* bound before relocation to get its memory, off before the OS starts */
++	.flags		= DM_FLAG_PRE_RELOC | DM_FLAG_OS_PREPARE,
++};
+diff --git a/include/configs/starfive-visionfive2.h b/include/configs/starfive-visionfive2.h
+index e7001b26..1a0eb3f2 100644
+--- a/include/configs/starfive-visionfive2.h
++++ b/include/configs/starfive-visionfive2.h
+@@ -24,7 +24,18 @@
+ 		"name=uboot,size=4MB,type=${type_guid_gpt_loader2};"		\
+ 		"name=system,size=-,bootable,type=${type_guid_gpt_system};"
+ 
++/* The EFI console takes its size from the display only if that comes first */
++#ifdef CONFIG_VIDEO_JH7110_HDMI
++#define CONSOLE_ENV_SETTINGS \
++	"stdin=serial,usbkbd\0" \
++	"stdout=vidconsole,serial\0" \
++	"stderr=vidconsole,serial\0"
++#else
++#define CONSOLE_ENV_SETTINGS
++#endif
++
+ #define CFG_EXTRA_ENV_SETTINGS \
++	CONSOLE_ENV_SETTINGS \
+ 	"kernel_addr_r=0x40200000\0" \
+ 	"kernel_comp_addr_r=0x88000000\0" \
+ 	"kernel_comp_size=0x4000000\0" \
+diff --git a/lib/efi_loader/efi_gop.c b/lib/efi_loader/efi_gop.c
+index ae44d140..e3a31bc4 100644
+--- a/lib/efi_loader/efi_gop.c
++++ b/lib/efi_loader/efi_gop.c
+@@ -14,6 +14,8 @@
+ #include <mapmem.h>
+ #include <video.h>
+ 
++DECLARE_GLOBAL_DATA_PTR;
++
+ static const efi_guid_t efi_gop_guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+ 
+ /**
+@@ -527,6 +529,20 @@ efi_status_t efi_gop_register(void)
+ 	gopobj->mode.info = &gopobj->info;
+ 	gopobj->mode.info_size = sizeof(gopobj->info);
+ 
++	/*
++	 * The OS may go on drawing into the frame buffer. If that is in RAM, it
++	 * must not be used for anything else.
++	 */
++	if (plat->base >= gd->ram_base &&
++	    plat->base - gd->ram_base < gd->ram_size) {
++		ret = efi_add_memory_map(plat->base, fb_size,
++					 EFI_RESERVED_MEMORY_TYPE);
++		if (ret != EFI_SUCCESS) {
++			printf("ERROR: Failure reserving the frame buffer\n");
++			return ret;
++		}
++	}
++
+ 	gopobj->mode.fb_base = (uintptr_t)priv->fb;
+ 	gopobj->mode.fb_size = fb_size;
+ 
+diff --git a/configs/starfive_visionfive2_defconfig b/configs/starfive_visionfive2_defconfig
+index cfbbab52..5132a8b2 100644
+--- a/configs/starfive_visionfive2_defconfig
++++ b/configs/starfive_visionfive2_defconfig
+@@ -154,6 +154,11 @@ CONFIG_USB_KEYBOARD=y
+ CONFIG_USB_GADGET=y
+ # CONFIG_WATCHDOG is not set
+ # CONFIG_WATCHDOG_AUTOSTART is not set
++CONFIG_VIDEO=y
++# CONFIG_VIDEO_FONT_8X16 is not set
++CONFIG_VIDEO_FONT_16X32=y
++CONFIG_SYS_WHITE_ON_BLACK=y
++CONFIG_VIDEO_JH7110_HDMI=y
+ CONFIG_WDT=y
+ CONFIG_WDT_STARFIVE=y
+ CONFIG_MBEDTLS_LIB=y

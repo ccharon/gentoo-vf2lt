@@ -138,11 +138,21 @@ port), and only then bisect, starting with 0112 and 0113.
 | No. | Purpose | Source | Drop when |
 |---|---|---|---|
 | 0001 | power for the M.2 slot: `pcie_starfive_jh7110` enables `vpcie3v3-supply` (GPIO 27) | local | the driver in mainline handles `vpcie3v3-supply` |
+| 0002 | HDMI frame buffer (1920x1080 at 60 Hz) for the U-Boot console and the systemd-boot menu, USB keyboard as input, frame buffers in RAM reserved in the EFI memory map | local driver, register sequences from the U-Boot sources of StarFive (`sf_vop.c`, `sf_hdmi.c`) | mainline U-Boot has a display driver for the JH7110 |
+| 0003 | xHCI: isochronous endpoints are not configured; a camera at the same hub kept the keyboard from working | local | mainline skips them |
+| 0004 | wait 3 s instead of 1 s for USB devices behind hubs (KVM switch); costs about 2 s per boot | local | the keyboard is found without it |
+| 0005 | xHCI: polling an idle keyboard waits 10 ms instead of 5 s; robust abort of a transfer | local | mainline honours `nonblock` in the xHCI driver |
 
-Without it U-Boot 2026.10 finds the PCIe bridge but no NVMe drive, and the board does not boot from the SSD. QEMU cannot
+Without 0001 U-Boot 2026.10 finds the PCIe bridge but no NVMe drive, and the board does not boot from the SSD. QEMU cannot
 show this. Found on the board: at the U-Boot prompt the drive answers in the configuration space only after
 `gpio set 27` and a reset by `gpio clear 28`, `gpio set 28`. (`gpio` reads both pins back as 0 in any case.)
 The patch also changes the defconfig (`DM_REGULATOR`, `DM_REGULATOR_FIXED`).
+
+Stopping the display (0002): the plane of the DC8200 must be switched off with a commit and a valid address (`0x1cc0` =
+`0x1000`), then one frame of waiting, then the panel, and only then resets, clocks and power. Otherwise the memory port
+of the controller hangs until the SoC is reset, and the screen stays black under Linux, which does not reset the
+controller. Sign of it: register `0x252c` is 0 (`/sys/kernel/debug/regmap/29400000.display/registers`). Measured in a
+loop in U-Boot, each after a fresh reset: 0 of 60 bad with this order, 60 of 60 bad with each of three shorter ones.
 
 ## KWin
 

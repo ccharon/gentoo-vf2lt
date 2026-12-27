@@ -1,0 +1,46 @@
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Subject: [PATCH 3/5] usb: xhci: do not configure isochronous endpoints
+
+U-Boot has no isochronous transfers, but it configured these endpoints with
+the largest alternate setting of each interface. With a camera the
+controller refused that for lack of bandwidth. The event of the failed
+command was not acknowledged either and disturbed the next transfer.
+
+[vf2lt: local patch, not sent upstream]
+---
+diff --git a/drivers/usb/host/xhci.c b/drivers/usb/host/xhci.c
+index c3986dac..82a64ef8 100644
+--- a/drivers/usb/host/xhci.c
++++ b/drivers/usb/host/xhci.c
+@@ -465,6 +465,7 @@ static int xhci_configure_endpoints(struct usb_device *udev, bool ctx_change)
+ 		printf("ERROR: %s command returned completion code %d.\n",
+ 			ctx_change ? "Evaluate Context" : "Configure Endpoint",
+ 			GET_COMP_CODE(le32_to_cpu(event->event_cmd.status)));
++		xhci_acknowledge_event(ctrl);
+ 		return -EINVAL;
+ 	}
+ 
+@@ -510,6 +511,10 @@ static int xhci_init_ep_contexts_if(struct usb_device *udev,
+ 		ss_ep_comp_desc = &ifdesc->ss_ep_comp_desc[cur_ep];
+ 		trb_64 = 0;
+ 
++		/* Not added in xhci_set_configuration() */
++		if (usb_endpoint_xfer_isoc(endpt_desc))
++			continue;
++
+ 		/*
+ 		 * Get values to fill the endpoint context, mostly from ep
+ 		 * descriptor. The average TRB buffer lengt for bulk endpoints
+@@ -622,6 +627,12 @@ static int xhci_set_configuration(struct usb_device *udev)
+ 		num_of_ep = ifdesc->no_of_ep;
+ 		/* EP_FLAG gives values 1 & 4 for EP1OUT and EP2IN */
+ 		for (cur_ep = 0; cur_ep < num_of_ep; cur_ep++) {
++			/*
++			 * Isochronous endpoints are never used here. The ones
++			 * of a camera can ask for more bandwidth than there is.
++			 */
++			if (usb_endpoint_xfer_isoc(&ifdesc->ep_desc[cur_ep]))
++				continue;
+ 			ep_flag = xhci_get_ep_index(&ifdesc->ep_desc[cur_ep]);
+ 			ctrl_ctx->add_flags |= cpu_to_le32(1 << (ep_flag + 1));
+ 			if (max_ep_flag < ep_flag)

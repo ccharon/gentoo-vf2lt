@@ -1,0 +1,23 @@
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Subject: [PATCH 4/5] configs: visionfive2: wait longer for USB devices
+
+A keyboard behind a KVM switch and several hubs shows up just around the
+default limit of one second per hub and was sometimes not found.
+
+This costs about two seconds on every boot, with or without a keyboard,
+because U-Boot waits the whole time for the empty ports of a hub.
+
+[vf2lt: local patch, not sent upstream]
+---
+diff --git a/configs/starfive_visionfive2_defconfig b/configs/starfive_visionfive2_defconfig
+index 5132a8b2..d203461e 100644
+--- a/configs/starfive_visionfive2_defconfig
++++ b/configs/starfive_visionfive2_defconfig
+@@ -150,6 +150,7 @@ CONFIG_USB_CDNS3=y
+ CONFIG_USB_CDNS3_GADGET=y
+ CONFIG_USB_CDNS3_HOST=y
+ # CONFIG_USB_CDNS3_TI is not set
++CONFIG_USB_HUB_DEBOUNCE_TIMEOUT=3000
+ CONFIG_USB_KEYBOARD=y
+ CONFIG_USB_GADGET=y
+ # CONFIG_WATCHDOG is not set

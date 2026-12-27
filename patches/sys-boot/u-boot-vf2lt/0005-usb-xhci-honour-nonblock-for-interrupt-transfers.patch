@@ -1,0 +1,268 @@
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Subject: [PATCH 5/5] usb: xhci: honour nonblock for interrupt transfers
+
+The keyboard is polled with nonblock set, but the driver ignored that and
+waited 5 s for each poll while no key was pressed. Every second of a boot
+menu then took 5 s or more, and loading files was slow as well.
+
+Transfers are now aborted many times per second, so make abort_td() robust:
+- Keep the result of a transfer that finishes just before the stop.
+  Otherwise a key press gets lost.
+- Reset an endpoint that is halted, e.g. after unplugging the keyboard.
+  Moving its dequeue pointer fails and ended in a BUG().
+- Turn two messages of this path into debug output. They would flood the
+  console after unplugging.
+
+[vf2lt: local patch, not sent upstream]
+---
+diff --git a/drivers/usb/host/xhci-ring.c b/drivers/usb/host/xhci-ring.c
+index 6f5c4ec9..5371b72a 100644
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -456,9 +456,11 @@ static int event_ready(struct xhci_ctrl *ctrl)
+  *
+  * @param ctrl		Host controller data structure
+  * @param expected	TRB type expected from Event TRB
++ * @param timeout	Time to wait in ms
+  * Return: pointer to event trb
+  */
+-union xhci_trb *xhci_wait_for_event(struct xhci_ctrl *ctrl, trb_type expected)
++static union xhci_trb *wait_for_event_timeout(struct xhci_ctrl *ctrl,
++					      trb_type expected, ulong timeout)
+ {
+ 	trb_type type;
+ 	unsigned long ts = get_timer(0);
+@@ -492,7 +494,7 @@ union xhci_trb *xhci_wait_for_event(struct xhci_ctrl *ctrl, trb_type expected)
+ 				le32_to_cpu(event->generic.field[3]));
+ 
+ 		xhci_acknowledge_event(ctrl);
+-	} while (get_timer(ts) < XHCI_TIMEOUT);
++	} while (get_timer(ts) < timeout);
+ 
+ 	if (expected == TRB_TRANSFER)
+ 		return NULL;
+@@ -502,6 +504,11 @@ union xhci_trb *xhci_wait_for_event(struct xhci_ctrl *ctrl, trb_type expected)
+ 	return NULL;
+ }
+ 
++union xhci_trb *xhci_wait_for_event(struct xhci_ctrl *ctrl, trb_type expected)
++{
++	return wait_for_event_timeout(ctrl, expected, XHCI_TIMEOUT);
++}
++
+ /*
+  * Send reset endpoint command for given endpoint. This recovers from a
+  * halted endpoint (e.g. due to a stall error).
+@@ -514,7 +521,7 @@ static void reset_ep(struct usb_device *udev, int ep_index)
+ 	u64 addr;
+ 	u32 field;
+ 
+-	printf("Resetting EP %d...\n", ep_index);
++	debug("Resetting EP %d...\n", ep_index);
+ 	xhci_queue_command(ctrl, 0, udev->slot_id, ep_index, TRB_RESET_EP);
+ 	event = xhci_wait_for_event(ctrl, TRB_COMPLETION);
+ 	if (!event)
+@@ -535,20 +542,35 @@ static void reset_ep(struct usb_device *udev, int ep_index)
+ 	xhci_acknowledge_event(ctrl);
+ }
+ 
++static void record_transfer_result(struct usb_device *udev,
++				   union xhci_trb *event, int length);
++
+ /*
+  * Stops transfer processing for an endpoint and throws away all unprocessed
+  * TRBs by setting the xHC's dequeue pointer to our enqueue pointer. The next
+- * xhci_bulk_tx/xhci_ctrl_tx on this enpoint will add new transfers there and
++ * xhci_bulk_tx/xhci_ctrl_tx on this endpoint will add new transfers there and
+  * ring the doorbell, causing this endpoint to start working again.
+- * (Careful: This will BUG() when there was no transfer in progress. Shouldn't
+- * happen in practice for current uses and is too complicated to fix right now.)
++ *
++ * The transfer can still finish just before the endpoint stops. Its result is
++ * then recorded like that of any other transfer.
++ *
++ * @param udev		pointer to the USB device structure
++ * @param ep_index	index of the endpoint
++ * @param last_trb	DMA address of the last TRB of the transfer, 0 to ignore a
++ *			late result
++ * @param length	length for record_transfer_result()
++ * Return: true if the transfer has finished after all
+  */
+-static void abort_td(struct usb_device *udev, int ep_index)
++static bool abort_td(struct usb_device *udev, int ep_index,
++		     dma_addr_t last_trb, int length)
+ {
+ 	struct xhci_ctrl *ctrl = xhci_get_ctrl(udev);
+-	struct xhci_ring *ring =  ctrl->devs[udev->slot_id]->eps[ep_index].ring;
++	struct xhci_virt_device *virt_dev = ctrl->devs[udev->slot_id];
++	struct xhci_ring *ring = virt_dev->eps[ep_index].ring;
++	struct xhci_ep_ctx *ep_ctx;
+ 	union xhci_trb *event;
+ 	xhci_comp_code comp;
++	bool done = false;
+ 	trb_type type;
+ 	u64 addr;
+ 	u32 field;
+@@ -557,23 +579,29 @@ static void abort_td(struct usb_device *udev, int ep_index)
+ 
+ 	event = xhci_wait_for_event(ctrl, TRB_NONE);
+ 	if (!event)
+-		return;
++		return false;
+ 
+ 	type = TRB_FIELD_TO_TYPE(le32_to_cpu(event->event_cmd.flags));
+ 	if (type == TRB_TRANSFER) {
+ 		field = le32_to_cpu(event->trans_event.flags);
+ 		BUG_ON(TRB_TO_SLOT_ID(field) != udev->slot_id);
+ 		BUG_ON(TRB_TO_EP_INDEX(field) != ep_index);
+-		BUG_ON(GET_COMP_CODE(le32_to_cpu(event->trans_event.transfer_len != COMP_STOP)));
++
++		comp = GET_COMP_CODE(le32_to_cpu(event->trans_event.transfer_len));
++		if (comp != COMP_STOP && comp != COMP_STOP_INVAL && last_trb &&
++		    le64_to_cpu(event->trans_event.buffer) == last_trb) {
++			record_transfer_result(udev, event, length);
++			done = true;
++		}
+ 		xhci_acknowledge_event(ctrl);
+ 
+ 		event = xhci_wait_for_event(ctrl, TRB_COMPLETION);
+ 		if (!event)
+-			return;
++			return done;
+ 		type = TRB_FIELD_TO_TYPE(le32_to_cpu(event->event_cmd.flags));
+-
+ 	} else {
+-		printf("abort_td: Expected a TRB_TRANSFER TRB first\n");
++		/* normal for an endpoint that is not running, e.g. after unplugging */
++		debug("abort_td: no transfer event\n");
+ 	}
+ 
+ 	comp = GET_COMP_CODE(le32_to_cpu(event->event_cmd.status));
+@@ -581,16 +609,30 @@ static void abort_td(struct usb_device *udev, int ep_index)
+ 		TRB_TO_SLOT_ID(le32_to_cpu(event->event_cmd.flags)) != udev->slot_id ||
+ 		(comp != COMP_SUCCESS && comp != COMP_CTX_STATE));
+ 	xhci_acknowledge_event(ctrl);
++
++	/* A failed transfer halts the endpoint; only a reset helps then */
++	xhci_inval_cache((uintptr_t)virt_dev->out_ctx->bytes,
++			 virt_dev->out_ctx->size);
++	ep_ctx = xhci_get_ep_ctx(ctrl, virt_dev->out_ctx, ep_index);
++	if ((le32_to_cpu(ep_ctx->ep_info) & EP_STATE_MASK) == EP_STATE_HALTED) {
++		reset_ep(udev, ep_index);
++		return done;
++	}
++
+ 	addr = xhci_trb_virt_to_dma(ring->enq_seg, ring->enqueue) |
+ 		ring->cycle_state;
+ 	xhci_queue_command(ctrl, addr, udev->slot_id, ep_index, TRB_SET_DEQ);
+ 	event = xhci_wait_for_event(ctrl, TRB_COMPLETION);
+ 	if (!event)
+-		return;
++		return done;
+ 
+-	BUG_ON(TRB_TO_SLOT_ID(le32_to_cpu(event->event_cmd.flags)) != udev->slot_id ||
+-	       GET_COMP_CODE(le32_to_cpu(event->event_cmd.status)) != COMP_SUCCESS);
++	BUG_ON(TRB_TO_SLOT_ID(le32_to_cpu(event->event_cmd.flags)) != udev->slot_id);
++	comp = GET_COMP_CODE(le32_to_cpu(event->event_cmd.status));
++	if (comp != COMP_SUCCESS)
++		debug("abort_td: cannot move the dequeue pointer: %d\n", comp);
+ 	xhci_acknowledge_event(ctrl);
++
++	return done;
+ }
+ 
+ static void record_transfer_result(struct usb_device *udev,
+@@ -629,10 +671,11 @@ static void record_transfer_result(struct usb_device *udev,
+  * @param pipe		contains the DIR_IN or OUT , devnum
+  * @param length	length of the buffer
+  * @param buffer	buffer to be read/written based on the request
++ * @param timeout	time to wait for the end of the transfer in ms
+  * Return: returns 0 if successful else -1 on failure
+  */
+ int xhci_bulk_tx(struct usb_device *udev, unsigned long pipe,
+-			int length, void *buffer)
++		 int length, void *buffer, ulong timeout)
+ {
+ 	int num_trbs = 0;
+ 	struct xhci_generic_trb *start_trb;
+@@ -802,10 +845,12 @@ int xhci_bulk_tx(struct usb_device *udev, unsigned long pipe,
+ 	giveback_first_trb(udev, ep_index, start_cycle, start_trb);
+ 
+ again:
+-	event = xhci_wait_for_event(ctrl, TRB_TRANSFER);
++	event = wait_for_event_timeout(ctrl, TRB_TRANSFER, timeout);
+ 	if (!event) {
+ 		debug("XHCI bulk transfer timed out, aborting...\n");
+-		abort_td(udev, ep_index);
++		if (abort_td(udev, ep_index, last_transfer_trb_addr,
++			     available_length))
++			goto done;
+ 		udev->status = USB_ST_NAK_REC;  /* closest thing to a timeout */
+ 		udev->act_len = 0;
+ 		return -ETIMEDOUT;
+@@ -825,6 +870,7 @@ again:
+ 
+ 	record_transfer_result(udev, event, available_length);
+ 	xhci_acknowledge_event(ctrl);
++done:
+ 	xhci_inval_cache((uintptr_t)buffer, length);
+ 	xhci_dma_unmap(ctrl, buf_64, length);
+ 
+@@ -1042,7 +1088,7 @@ int xhci_ctrl_tx(struct usb_device *udev, unsigned long pipe,
+ 
+ abort:
+ 	debug("XHCI control transfer timed out, aborting...\n");
+-	abort_td(udev, ep_index);
++	abort_td(udev, ep_index, 0, 0);
+ 	udev->status = USB_ST_NAK_REC;
+ 	udev->act_len = 0;
+ 	return -ETIMEDOUT;
+diff --git a/drivers/usb/host/xhci.c b/drivers/usb/host/xhci.c
+index 82a64ef8..5e8a6c81 100644
+--- a/drivers/usb/host/xhci.c
++++ b/drivers/usb/host/xhci.c
+@@ -1169,7 +1169,8 @@ static int _xhci_submit_int_msg(struct usb_device *udev, unsigned long pipe,
+ 	 * (at most) one TD. A TD (comprised of sg list entries) can
+ 	 * take several service intervals to transmit.
+ 	 */
+-	return xhci_bulk_tx(udev, pipe, length, buffer);
++	return xhci_bulk_tx(udev, pipe, length, buffer,
++			    nonblock ? XHCI_POLL_TIMEOUT : XHCI_TIMEOUT);
+ }
+ 
+ /**
+@@ -1189,7 +1190,7 @@ static int _xhci_submit_bulk_msg(struct usb_device *udev, unsigned long pipe,
+ 		return -EINVAL;
+ 	}
+ 
+-	return xhci_bulk_tx(udev, pipe, length, buffer);
++	return xhci_bulk_tx(udev, pipe, length, buffer, XHCI_TIMEOUT);
+ }
+ 
+ /**
+diff --git a/include/usb/xhci.h b/include/usb/xhci.h
+index ba065311..c69665de 100644
+--- a/include/usb/xhci.h
++++ b/include/usb/xhci.h
+@@ -28,6 +28,12 @@
+ #define XHCI_ALIGNMENT		64
+ /* Generic timeout for XHCI events */
+ #define XHCI_TIMEOUT		5000
++/*
++ * Longest wait of a non-blocking interrupt transfer in ms: polling a keyboard
++ * without a pressed key. Most keyboards use intervals up to 8 ms. A slower one
++ * keeps its report until a later poll.
++ */
++#define XHCI_POLL_TIMEOUT	10
+ /* Max number of USB devices for any host controller - limit in section 6.1 */
+ #define MAX_HC_SLOTS            256
+ /* Section 5.3.3 - MaxPorts */
+@@ -1254,7 +1260,7 @@ void xhci_queue_command(struct xhci_ctrl *ctrl, dma_addr_t addr,
+ void xhci_acknowledge_event(struct xhci_ctrl *ctrl);
+ union xhci_trb *xhci_wait_for_event(struct xhci_ctrl *ctrl, trb_type expected);
+ int xhci_bulk_tx(struct usb_device *udev, unsigned long pipe,
+-		 int length, void *buffer);
++		 int length, void *buffer, ulong timeout);
+ int xhci_ctrl_tx(struct usb_device *udev, unsigned long pipe,
+ 		 struct devrequest *req, int length, void *buffer);
+ int xhci_check_maxpacket(struct usb_device *udev);
