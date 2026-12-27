@@ -1,19 +1,20 @@
 # Status
 
-Last change: 2026-12-27. The system runs on the board from the NVMe SSD (before that from the SD card), booted by the factory U-Boot: desktop
-on HDMI, GPU, Wi-Fi, keyboard and mouse work.
+Last change: 2026-12-27. The system runs on the board from the NVMe SSD, booted by mainline U-Boot 2026.10 from the SPI flash:
+desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 
 | Component | Version | Built | QEMU | Board |
 |---|---|---|---|---|
 | Kernel | gentoo-kernel 7.3.11 + 58 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
-| Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with the factory U-Boot |
+| Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
 | Mesa | 26.3.2 + 127 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
-| U-Boot for SPI (optional) | 2026.10 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes) | `vf2lt-flash-spi` open (tested on simulated flash) |
+| U-Boot for SPI (optional) | 2026.10-r1 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes) | flashed with `vf2lt-flash-spi`, read back, boots the SSD |
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
+| Ethernet | - | yes | cannot be emulated | 1 Gbit/s link, about 1 % receive errors, see Known limits |
 | HDMI audio | - | yes | cannot be emulated | open |
 
 The full image was tested with `image/build/70-vm.py`: it starts the kernel of the image directly,
@@ -44,6 +45,12 @@ Copying memory with the CPU reaches about 496 MB/s.
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
 - No boot text on the monitor: the factory U-Boot shows its logo but prints to the serial port only. Mainline U-Boot
   2026.10 has no display driver for the JH7110, so not even the logo appears with it.
+- Ethernet receives with errors: about 1 % of the packets (`rx_errors`), 32 to 34 Mbit/s towards the board, 590 to 660
+  from it (the PC was on Wi-Fi). Same with the factory U-Boot and with 2026.10-r1, so U-Boot is not the cause. Only one
+  cable tried; next suspect is the RX delay of the YT8531 PHY in the device tree.
+- Ethernet failed once at boot with `Failed to reset the dma`: no cable, 2026.10-r1 started from RAM. `ip link set end0 down`
+  and `up` brought it back; a later boot without a cable was fine. U-Boot 2026.10 itself also reported `EQOS_DMA_MODE_SWR
+  stuck` once. Suspected, not proven: the PHY sleeps without a cable and stops the RX clock the reset needs.
 - PowerVR Vulkan is marked experimental for this GPU in Mesa.
 
 - An expired password cannot be changed in SDDM (it only reports a failed login). Therefore
@@ -51,6 +58,8 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-27: Mainline U-Boot 2026.10-r1 replaces the factory U-Boot in the SPI flash. `-r1` switches on the power of the
+  M.2 slot (`docs/patches.md`, section U-Boot). First started from RAM with `tools/uart-boot`, then flashed.
 - 2026-12-27: Moved to the SSD with `vf2lt-install-ssd`. Boot takes about 10 s from kernel start to the login screen
   (`systemd-analyze`). Sequential read about 175 MB/s. `fstrim.timer` enabled by hand on the board.
 - 2026-12-27: `vf2lt-config-3`: thin black dashes on the screen fixed by denying access to `/dev/udmabuf`

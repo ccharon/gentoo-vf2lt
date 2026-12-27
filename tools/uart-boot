@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Start U-Boot on the VisionFive 2 Lite over the serial line, without touching the SPI flash.
+
+Use: uart-boot DIR [TTY]     DIR holds u-boot-spl.bin.normal.out and u-boot.itb (/usr/share/vf2lt/u-boot)
+
+Start this first, then hold the BOOT button while switching the board on, and KEEP it pressed for about 30 s until the
+script says to release it: the SPL reads the button again and loads U-Boot from the SPI flash if it is not pressed.
+The boot ROM asks for the SPL by XMODEM, the SPL asks for U-Boot by YMODEM. Afterwards the script shows the serial output until Ctrl-C. Needs lrzsz. No other program
+may read the serial port meanwhile. For rescue and for testing a new U-Boot before flashing it, see docs/recovery.md.
+"""
+import os, select, subprocess, sys, termios, time, tty
+
+if len(sys.argv) < 2:
+    sys.exit(__doc__)
+d = sys.argv[1]
+dev = sys.argv[2] if len(sys.argv) > 2 else "/dev/ttyUSB0"
+spl, itb = (os.path.join(d, n) for n in ("u-boot-spl.bin.normal.out", "u-boot.itb"))
+for f in (spl, itb):
+    if not os.path.getsize(f):
+        sys.exit(f"{f} is empty")
+fd = os.open(dev, os.O_RDWR | os.O_NOCTTY)
+tty.setraw(fd)
+a = termios.tcgetattr(fd)
+a[2] = (a[2] | termios.CLOCAL | termios.CREAD) & ~termios.CRTSCTS & ~termios.HUPCL
+a[4] = a[5] = termios.B115200
+termios.tcsetattr(fd, termios.TCSANOW, a)
+
+
+def show(b):
+    sys.stdout.write(b.decode(errors="replace").replace("\r", ""))
+    sys.stdout.flush()
+
+
+def wait_for_c(limit):
+    """Wait for the receiver's request: at least three 'C' in a row and nothing after them."""
+    seen, end = b"", time.time() + limit
+    while time.time() < end:
+        if select.select([fd], [], [], 0.5)[0]:
+            b = os.read(fd, 4096)
+            show(b)
+            seen = (seen + b)[-256:]
+            if seen.endswith(b"CCC"):
+                return
+            if b"boot from SPI" in seen:
+                sys.exit("\nBOOT was released too early: U-Boot comes from the SPI flash. Switch off and try again.")
+    sys.exit(f"\nno transfer request within {limit} s; board in UART boot mode?")
+
+
+def send(cmd):
+    """Run sx or sb. The SPL may start U-Boot without confirming the end of the YMODEM batch, so once all bytes are
+    sent the program gets three more seconds."""
+    print(f"\n>>> {' '.join(cmd)}", flush=True)
+    t, out, done = time.time(), b"", 0
+    p = subprocess.Popen(cmd, stdin=fd, stdout=fd, stderr=subprocess.PIPE)
+    while p.poll() is None:
+        if select.select([p.stderr], [], [], 0.5)[0]:
+            out = (out + os.read(p.stderr.fileno(), 4096))[-4096:]
+        if not done and (b"Bytes Sent" in out or b"Transfer complete" in out):
+            done = time.time()
+        if done and time.time() - done > 3:
+            p.kill()
+    out += p.stderr.read()
+    if p.wait() and not done and b"Bytes Sent" not in out:
+        sys.exit(out[-300:].decode(errors="replace") + "\ntransfer failed; switch the board off and start again")
+    print(f">>> sent in {time.time() - t:.0f} s", flush=True)
+
+
+print("waiting for the boot ROM: hold BOOT and switch the board on ...", flush=True)
+wait_for_c(int(os.environ.get("WAIT", "900")))
+send(["sx", spl])
+wait_for_c(60)
+print("\n>>> BOOT can be released now", flush=True)
+send(["sb", "-k", itb])
+try:
+    while True:
+        if select.select([fd], [], [], 1)[0]:
+            b = os.read(fd, 4096)
+            if not b:
+                break
+            show(b)
+except (KeyboardInterrupt, OSError):
+    pass

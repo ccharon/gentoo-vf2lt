@@ -66,7 +66,9 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
 
 ## Boot chain
 
-`boot ROM -> U-Boot (SPI) -> /boot/vf2_uEnv.txt -> boot.scr -> systemd-boot -> UKI`
+Factory U-Boot: `boot ROM -> U-Boot (SPI) -> /boot/vf2_uEnv.txt -> boot.scr -> systemd-boot -> UKI`
+
+Mainline U-Boot 2026.10: `boot ROM -> U-Boot (SPI) -> EFI boot manager (bootflow scan) -> systemd-boot -> UKI`
 
 - The factory U-Boot only reads **GPT partition 3 (FAT)**. Do not renumber partitions.
 - `kernel-install` runs for every kernel package: `50-vf2lt-dtb` provides the device tree,
@@ -204,7 +206,8 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
   saved environment. Factory and mainline U-Boot keep it at the same offset (0xf0000), and saved
   factory variables would override the new boot commands. Test a new version first with
   `image/build/40-boottest.sh mainline efi auto` (and `direct auto`), where U-Boot must find the system
-  without help.
+  without help. QEMU does not cover the drivers of the board: before flashing, start the new version from RAM with
+  `tools/uart-boot` and let it boot the SSD (`docs/recovery.md`; needs a human at the board).
 - **Firmware:** sources are pinned to commits. After a bump run `pkgdev manifest` and compare the
   checksums with the source.
 

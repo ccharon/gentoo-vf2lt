@@ -133,6 +133,17 @@ finally attributed them to the power supply of that board. If this board does th
 supply, then return to the unaccelerated set (`git log -- patches/media-libs/mesa`, the 7 patches before this
 port), and only then bisect, starting with 0112 and 0113.
 
+## U-Boot (`patches/sys-boot/u-boot-vf2lt`)
+
+| No. | Purpose | Source | Drop when |
+|---|---|---|---|
+| 0001 | power for the M.2 slot: `pcie_starfive_jh7110` enables `vpcie3v3-supply` (GPIO 27) | local | the driver in mainline handles `vpcie3v3-supply` |
+
+Without it U-Boot 2026.10 finds the PCIe bridge but no NVMe drive, and the board does not boot from the SSD. QEMU cannot
+show this. Found on the board: at the U-Boot prompt the drive answers in the configuration space only after
+`gpio set 27` and a reset by `gpio clear 28`, `gpio set 28`. (`gpio` reads both pins back as 0 in any case.)
+The patch also changes the defconfig (`DM_REGULATOR`, `DM_REGULATOR_FIXED`).
+
 ## KWin
 
 No patch needed. OPV carries "check supported blend mode" for 6.3.6; `kwin-6.7.6` already checks it
