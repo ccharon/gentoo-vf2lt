@@ -39,9 +39,12 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Known limits
 
-- Open problem: thin black horizontal dashes, about 1 cm long, appear for a moment all over the screen whenever
-  something changes on it. They are independent of the GPU speed. The frame buffer in memory did not contain them, so the
-  display controller side is suspected. The underflow bit of the DC8200 stayed 0.
+- Open problem: thin black horizontal dashes flash up when something changes on the screen. They are in the frame buffer
+  (read back from memory): single cache lines, 16 pixels wide, one row high, aligned to 64 bytes. KWin cycles
+  through three buffers; in the case examined only one of them had dashes, which stayed there until KWin repainted
+  that place. So every buffer change shows them, the input itself probably does not create them.
+  Seen to appear only together with a buffer change. Not reproduced outside the session: full and partial redraws,
+  new textures, memory load, fresh display buffers. Cause unknown.
 - HDMI output: 4K at 30 Hz or 1440p at 60 Hz at most (board specification, patch 0058).
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
