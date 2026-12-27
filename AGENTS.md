@@ -53,11 +53,14 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
   **two DRM devices**: one scans out, the other renders. Mesa connects them through kmsro.
 - GPU DMA is non-coherent and needs the XPbmtUC erratum code (patches 0016, 0049-0051, 0056).
 - Wi-Fi AIC8800D80 on SDIO (`c8a1:0082`), reset on `sysgpio 33`. The driver has no Bluetooth.
+  WPA2 works (tested on 5 GHz); **WPA3 (SAE) does not** (association rejected with status 53). NetworkManager
+  therefore gets `wifi-sec.pmf=1` from `50-vf2lt-wifi.conf`, otherwise it picks SAE on mixed WPA2/WPA3 networks. After
+  an update of the driver try `nmcli con mod NAME wifi-sec.pmf 0`; if that connects, remove the file.
 - The kernel image including BSS must stay below about 94 MB: the factory U-Boot loads the kernel
   to `0x40200000` and the device tree to `0x46000000`. 7.3.11 needs 59 MB.
 - The board has 8 GB RAM, but the device tree hardcodes 4 GB. `boot.scr` fills in the real size for the direct boot; an EFI
   boot uses the EFI memory map from U-Boot.
-- Serial console: pins 6 (GND), 8 (TX), 10 (RX), 115200 8N1.
+- Serial console: pins 6 (GND, also 9), 8 (TX), 10 (RX), 115200 8N1.
 
 ## Boot chain
 
@@ -117,14 +120,41 @@ After the reboot approved by the human: `uname -r`, `dmesg -l err,warn`,
 
 ## Procedure: new Mesa
 
-1. `ebuild .../mesa-X.ebuild fetch`, unpack, `tools/vf2lt-patch-check media-libs/mesa <tree>`.
-2. Priority: `0001` (kmsro) is **mandatory**, without it there is no accelerated display.
-   `0002-0006` are performance and correctness. `0007` only adds an environment variable.
-3. Check whether `PVR_I_WANT_A_BROKEN_VULKAN_DRIVER` is still needed (`pvr_physical_device.c`). If
-   not, remove it from `90vf2lt` (env.d) **and** `sddm.conf`.
-4. Does the firmware still match? The kernel reports it in `dmesg | grep powervr`.
-5. Test: `vulkaninfo --summary`, `eglinfo -B` (expected: zink on PowerVR, not llvmpipe), log in again.
-6. If the GPU fails, llvmpipe remains: `LIBGL_ALWAYS_SOFTWARE=1`. Do **not** set
+The patch set is large (127 patches, `docs/patches.md`). For a bugfix release (26.3.x) it often applies as is;
+for a new series port it with `git rebase`, not patch by patch.
+
+1. `ebuild .../mesa-X.ebuild fetch`, unpack, `tools/vf2lt-patch-check media-libs/mesa <tree>`. If everything is
+   `OK`, continue with step 5.
+2. First look for newer work: a newer AYJ or OPV series, or the feature in upstream Mesa. Upstream wins: drop the
+   patch and note it.
+3. Port. `OLD` is the version the patches are written for (see the head of the Mesa section in `docs/patches.md`):
+
+   ```sh
+   git clone --filter=blob:none https://gitlab.freedesktop.org/mesa/mesa.git && cd mesa
+   git switch -c port mesa-$OLD && git am --keep-cr /var/db/repos/vf2lt/patches/media-libs/mesa/*.patch
+   git -c merge.conflictstyle=diff3 rebase --onto mesa-$NEW mesa-$OLD port   # git drops patches that are upstream
+   P=/var/db/repos/vf2lt/patches/media-libs/mesa
+   rm "$P"/*.patch
+   git format-patch --no-signature --zero-commit -N -o "$P" mesa-$NEW..port
+   ```
+
+   Read the table "Changes made while porting" before resolving conflicts: the same places will conflict again.
+   Note every conflict that is more than "both" there, and correct the numbers in the tables, because dropped
+   patches renumber all later ones.
+4. **A clean merge is not enough.** Check the assumptions listed under "Silent conflicts" in `docs/patches.md`
+   against everything upstream added to the driver.
+5. **Check the intrinsic numbers against `dev-util/mesa_clc`** (trap in `docs/patches.md`). A mismatch builds
+   without an error and produces wrong GPU code. Keep `mesa` and `mesa_clc` on the same version.
+6. Keep the previous binary package before installing: `cp /var/cache/binpkgs/media-libs/mesa/*.gpkg.tar ~/`.
+   Way back: `emerge -1 --usepkgonly` with that package in `PKGDIR`, or over SSH/serial if the screen stays dark.
+7. Is `PVR_I_WANT_A_BROKEN_VULKAN_DRIVER` still needed (`pvr_physical_device.c`)? If not, remove it from
+   `90vf2lt` (env.d) **and** `sddm.conf`.
+8. Does the firmware still match? The kernel reports it in `dmesg | grep powervr`.
+9. Test **before installing**: unpack the package to a directory and run `tools/gpubench.c` with `LD_LIBRARY_PATH`,
+   `GBM_BACKENDS_PATH` and `VK_DRIVER_FILES` (a copy of the ICD file with the new path) pointing there.
+10. After installing: `vulkaninfo --summary`, `eglinfo -B` (expected: zink on PowerVR, not llvmpipe), `gpubench`
+   again (numbers in `docs/status.md`), restart SDDM, log in, `tools/desktop-test/run.sh`.
+11. If the GPU fails, llvmpipe remains: `LIBGL_ALWAYS_SOFTWARE=1`. Do **not** set
    `MESA_LOADER_DRIVER_OVERRIDE=zink` for KWin.
 
 ## Desktop
@@ -175,6 +205,13 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
   without help.
 - **Firmware:** sources are pinned to commits. After a bump run `pkgdev manifest` and compare the
   checksums with the source.
+
+## Binary packages built on the PC
+
+- Portage compares the checksums of the patches in `/etc/portage/patches` with those recorded in a binary package
+  and masks the package ("masked by: user patches") if they differ. PC and board therefore need the same commit
+  of this repository. `--binpkg-respect-user-patches=n` skips the check: only for a test.
+- After copying packages into `/var/cache/binpkgs` run `emaint --fix binhost`, otherwise emerge does not see them.
 
 ## Building on the board
 
