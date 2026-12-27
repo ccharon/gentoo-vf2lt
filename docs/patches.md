@@ -1,8 +1,8 @@
 # Patch inventory
 
-As of 2026-12-26, based on `gentoo-kernel-7.3.11` and `mesa-26.3.2`.
+As of 2026-12-28, based on `gentoo-kernel-7.3.11` and `mesa-26.3.2`.
 OPV = <https://github.com/Opvolger/linux-drm-jh7110>, commit `e01f3244f21c` (directories
-`linux-7.4-patches/` and `mesa/patches-26.3.0/`; its README documents many failure modes). Find mailing
+`linux-7.4-patches/` and `mesa/patches-git9a2b374/`; its README documents many failure modes). Find mailing
 list series at `https://lore.kernel.org/all/<Message-ID>/`; `b4 am <Message-ID>` fetches the
 latest revision.
 
@@ -39,17 +39,99 @@ Deliberately **not** included:
 - verisilicon fixes v3, blend and modifier patches: already in 7.3.11.
 - `sifive_ccache: skip disabled nodes`: does not affect this board.
 
-## Mesa (`patches/media-libs/mesa`), all from OPV
+## Mesa (`patches/media-libs/mesa`)
 
-| No. | Purpose | Required |
+125 patches of the PowerVR performance work plus two local patches, ported from Mesa main `9a2b374656d` (the
+commit both sources are written for) to the release 26.3.2. Without them a full-HD copy on the GPU takes more
+than 100 ms and the desktop is barely usable. The commit message of each patch explains what it does.
+
+| No. | Purpose | Source | Required |
+|---|---|---|---|
+| 0001-0105 | Vulkan driver `pvr`, shader compiler `pco`, a little zink/kopper/WSI: correct limits, better code, frame buffer compression (TFBC), caches, fewer CPU waits | AYJ 0001-0105 | performance; many fixes |
+| 0106 | kmsro entry for `verisilicon-dc` | OPV-M 0001 | **yes**, no accelerated display without it |
+| 0107 | double free with dynamic rendering | OPV-M 0002 | yes |
+| 0108 | scaled 8/16-bit vertex formats | OPV-M 0003 | recommended (zink) |
+| 0109 | switch `PVR_NO_ROBUST_BUFFER_ACCESS` (we do not set it) | OPV-M 0004 | no |
+| 0110 | share render target datasets per size | OPV-M 0005 | yes: the firmware heap runs full without it and the GPU hangs for all programs |
+| 0111 | ignore sample shading when single-sampled | OPV-M 0007 | performance |
+| 0112, 0113 | varying interpolation without explicit fences, in one instruction | OPV-M 0008, 0009 (= AYJ 0385, 0384) | performance, about 2 %; first suspects for GPU hangs |
+| 0114, 0115 | allocate window buffers on the display device, so that KWin can scan them out directly | OPV-M 0010, 0011 | performance |
+| 0116-0124 | descriptor checks, submit without CPU waits, pipeline cache, allocation reuse | OPV-M 0012-0020 | performance |
+| 0125 | zink: reset finished batches in a job of their own | OPV-M 0021 | performance |
+| 0126 | keep the numbers of the NIR intrinsics stable, see the trap below | **local** | **yes** |
+| 0127 | adapt the series to code that is new in Mesa 26.3, see "Silent conflicts" | **local** | **yes**, KWin crashes without it |
+
+AYJ = <https://github.com/ayiejosh/a733-powervr-fex>, `mesa/open-driver-series`, commit `fd50d1520d11`, MIT
+license, written for the BXM-4-64 of the Allwinner A733. OPV-M = directory `mesa/patches-git9a2b374` of OPV
+(same commit as above). OPV applies AYJ first, then OPV-M; the order matters.
+
+Left out on purpose:
+- OPV-M 0006 (zink storeOp without tc info): contained in 26.3.2, git dropped it as already applied.
+- OPV-M 0022 (`ZINK_ASYNC_PRESENT`): optional, off by default, and it conflicts with the reworked present code
+  of zink in 26.3.
+- AYJ 0300-0302 and 0386: OPV had a build with these plus 0384/0385 that hung the board in 2 of 2 runs.
+  0384 and 0385 came back one by one later and ran fine; the others never did (0386 also brought no gain).
+- AYJ 0270-0294 (transform feedback): Mesa 26.3 has its own implementation.
+
+### Changes made while porting to 26.3.2
+
+`git rebase` stopped at the patches below. Everywhere else git merged without help. "Both" means that upstream
+and the patch added independent code at the same place and both were kept.
+
+| Patch | File | Resolution |
 |---|---|---|
-| 0001 | kmsro entry for `verisilicon-dc` | yes |
-| 0002 | share render target datasets | no |
-| 0003 | double free with dynamic rendering | recommended |
-| 0004 | reuse the SPM scratch buffer | no |
-| 0005 | scaled 8/16-bit vertex formats | recommended (Zink) |
-| 0006 | larger initial free list (64 MiB) | no |
-| 0007 | `PVR_NO_ROBUST_BUFFER_ACCESS` switch (not set) | no |
+| 0001 | `pvr_arch_pipeline.c` | both (`image_sliced_view_of_3d` and a comment) |
+| 0001 | `pvr_physical_device.c` | keep upstream `transformFeedback = true`, take `bufferDeviceAddress = true` |
+| 0002, 0004, 0019 | `zink_kopper.c`, `zink_batch.c` | both; the timing code goes around the new swapchain lock |
+| 0037, 0039, 0040, 0070 | `pco_nir.c` | only `max_unroll_iterations` changes, upstream's new `lower_uadd_carry`/`lower_usub_borrow` stay |
+| 0074 | `pvr_arch_device.c`, `pvr_device.h` | both; the dataset cache is destroyed after the dummy render target |
+| 0082, 0087 | `pvr_arch_cmd_buffer.c` | both; the order of the push descriptor flush needs 0127, see below |
+| 0099 | `pvr_cmd_buffer.h` | both (transform feedback state and pending clears) |
+| 0120 | `pvr_arch_job_render.c` | keep upstream's `else if (rt_dataset != device->dummy_rt.rt_dataset)`, add the ring step to the branch before it |
+| 0121 | `pvr_arch_pipeline.c` | both (pipeline flags, then the `memset` calls) |
+| 0125 | `zink_batch.c` | split `submit_queue()` after upstream's new `submitted_batches` counter; without a submit thread the reset runs after `submit_lock` is released |
+
+### Silent conflicts (fixed in 0127)
+
+A clean merge proves nothing here: the series relies on internals of the driver that upstream changes at the same
+time. After every port look at what upstream added to `src/imagination` since the old base
+(`git diff mesa-$OLD mesa-$NEW -- src/imagination`) and check it against these assumptions of the series:
+
+| Assumption | Patch | What broke with 26.3 |
+|---|---|---|
+| `pco_data` can be copied byte by byte into the pipeline cache | 0121 | the new pointer `vs.xfb_info` would dangle after loading; such pipelines are no longer stored |
+| no render target dataset is created before the dataset cache exists | 0074 | the new dummy render target in `vkCreateDevice` crashed every program; the cache is initialized earlier |
+| `set->layout` and `set->mapping` of a bound descriptor set are valid when a draw is recorded | 0100, 0118 | push descriptors are filled in only by `pvr_flush_push_descriptors()`; KWin crashed in `pvr_desc_checks_fail()` when windows opened or moved. The flush now runs first in `pvr_validate_draw_state()` |
+| every image written into a set is noted in that set | 0099 | push descriptors are written through a temporary set; the real one now counts as "may read any image" |
+| every draw calls `pvr_clear_fold_note_reads()` before `pvr_validate_draw_state()` | 0099 | the new `vkCmdDrawIndirectByteCountEXT` did not |
+
+### Trap: `dev-util/mesa_clc` must match
+
+Gentoo builds the tools `mesa_clc` and `vtn_bindgen2` as a separate package. `vtn_bindgen2` writes the library
+`pco_usclib` as serialized NIR in which every intrinsic is a plain number, and the numbers follow the
+alphabetical order of the names in `nir_intrinsics.py`. A patch that adds an intrinsic in the middle shifts all
+later numbers. An unpatched `mesa_clc` (for example from the binhost) then produces wrong GPU code **without any
+build error**. AYJ 0087 adds `load_desc_checks_pco`; 0126 renames it to `zz_desc_checks_pco`, which sorts last,
+so the unpatched `mesa_clc` stays correct. Check this after every change to `nir_intrinsics.py`:
+
+```sh
+# in the patched Mesa tree; ORIG = the unpatched one. Allowed: new names after all others, and the
+# line nir_last_intrinsic. Anything else needs the same patch in patches/dev-util/mesa_clc.
+for t in "$ORIG" .; do (cd "$t/src/compiler/nir" && python3 nir_intrinsics_h.py --out /tmp/$(echo "$t" | md5sum | cut -c1-6).h); done
+diff /tmp/*.h
+```
+
+### Switches for finding a fault
+
+Environment variables that turn single features off, for one program or in `sddm.conf`/`vf2lt-lxqt`:
+`PVR_NO_RT_RING` (0120), `PVR_NO_PIPELINE_CACHE` (0121), `PVR_NO_SHARED_MEM_MAPPING` (0123),
+`PVR_NO_WSI_DISPLAY_ALLOC` (0114), `PVR_NO_SCANOUT_ALLOC` (0115), `PVR_NO_ALT_FS_UNCHECKED` (0118).
+The `*_TRACE`, `*_TIMING` and `PVR_SUBMIT_MIX` variables only print.
+
+Board hangs and silent resets: OPV saw some with this patch set. No kernel message, also when idle; the author
+finally attributed them to the power supply of that board. If this board does the same, first use another power
+supply, then return to the unaccelerated set (`git log -- patches/media-libs/mesa`, the 7 patches before this
+port), and only then bisect, starting with 0112 and 0113.
 
 ## KWin
 

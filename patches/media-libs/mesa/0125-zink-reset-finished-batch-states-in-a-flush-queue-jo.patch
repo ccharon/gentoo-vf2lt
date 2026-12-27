@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bas=20Magr=C3=A9?= <bas@opvolger.net>
+Date: Sat, 19 Dec 2026 04:49:13 +0100
+Subject: [PATCH] zink: reset finished batch states in a flush queue job of
+ their own
+
+submit_queue reset the active batch states after the submit, so a flush
+that waits for its submit (every SwapBuffers) also waited for the resets.
+Queue the reset as a separate job after the submit job.
+
+Generated-by: LLM
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/gallium/drivers/zink/zink_batch.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
+index e291a0603f2..ce6f2a2cde9 100644
+--- a/src/gallium/drivers/zink/zink_batch.c
++++ b/src/gallium/drivers/zink/zink_batch.c
+@@ -874,6 +874,16 @@ end:
+    u_cnd_monotonic_broadcast(&bs->usage.flush);
+    mtx_unlock(&bs->usage.mtx);
+    p_atomic_inc(&ctx->submitted_batches);
++}
++
++/* Resets the batch states that finished: a job of its own after the submit, so
++ * that a flush that waits for its submit (every SwapBuffers) doesn't also wait
++ * for this.
++ */
++static void
++reset_active_batch_states(void *data, void *gdata, int thread_index)
++{
++   struct zink_screen *screen = data;
+ 
+    simple_mtx_lock(&screen->active_batch_states_lock);
+    simple_mtx_lock(&screen->free_batch_states_lock);
+@@ -1005,10 +1015,13 @@ zink_end_batch(struct zink_context *ctx)
+    if (screen->threaded_submit) {
+       util_queue_add_job(&screen->flush_queue, bs, &bs->flush_completed,
+                          submit_queue, NULL, 0);
++      util_queue_add_job(&screen->flush_queue, screen, NULL,
++                         reset_active_batch_states, NULL, 0);
+    } else {
+       simple_mtx_lock(&screen->submit_lock);
+       submit_queue(bs, NULL, 0);
+       simple_mtx_unlock(&screen->submit_lock);
++      reset_active_batch_states(screen, NULL, 0);
+    }
+ 
+    ctx->last_transfer_sync = 0;

@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bas=20Magr=C3=A9?= <bas@opvolger.net>
+Date: Sat, 19 Dec 2026 04:49:13 +0100
+Subject: [PATCH] pco: keep vector min/max with a constant operand off the NaN
+ path
+
+pco_nir_lower_alu skips the NaN-correct expansion of fmin/fmax when one
+operand is a non-NaN constant, but only looked at scalars. The pass runs
+before scalarization, so clamp() on a vec3 (common in fragment shaders)
+was always expanded. Also skip it when every component of one operand is
+such a constant; each scalar it turns into still has a constant operand
+for trans_min_max.
+
+SurrealEngine (UT99) CityIntro on a JH7110: 12.5 -> 16.6 fps.
+
+Generated-by: LLM
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir_alu.c | 20 +++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir_alu.c b/src/imagination/pco/pco_nir_alu.c
+index ed84aa96c61..32bdee1a166 100644
+--- a/src/imagination/pco/pco_nir_alu.c
++++ b/src/imagination/pco/pco_nir_alu.c
+@@ -51,13 +51,23 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+        * flag stays set so later passes keep the NaN semantics, and
+        * trans_min_max puts the constant second.
+        */
+-      if (alu->def.num_components == 1) {
+-         for (unsigned i = 0; i < 2; i++) {
++      /* This pass runs before scalarization, so a vector min/max (for
++       * example clamp() on a vec3) is skipped as well when every component
++       * of one operand is such a constant; each scalar it becomes then has
++       * a constant operand for trans_min_max.
++       */
++      for (unsigned i = 0; i < 2; i++) {
++         bool all_const = true;
++         for (unsigned comp = 0; comp < alu->def.num_components; comp++) {
+             nir_scalar c = nir_scalar_resolved(alu->src[i].src.ssa,
+-                                               alu->src[i].swizzle[0]);
+-            if (nir_scalar_is_const(c) && !isnan(nir_scalar_as_float(c)))
+-               return false;
++                                               alu->src[i].swizzle[comp]);
++            if (!nir_scalar_is_const(c) || isnan(nir_scalar_as_float(c))) {
++               all_const = false;
++               break;
++            }
+          }
++         if (all_const)
++            return false;
+       }
+ 
+ 

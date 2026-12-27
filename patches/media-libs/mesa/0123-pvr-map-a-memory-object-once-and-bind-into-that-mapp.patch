@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bas=20Magr=C3=A9?= <bas@opvolger.net>
+Date: Sat, 19 Dec 2026 04:49:13 +0100
+Subject: [PATCH] pvr: map a memory object once and bind into that mapping
+
+Zink suballocates many short lived buffers from a few VkDeviceMemory
+objects; every bind did a VM_MAP ioctl (and every destroy a VM_UNMAP with
+a synchronous firmware MMU flush), ~35 per frame in SurrealEngine.
+Map the whole memory object into the general heap on its first bind and
+give later buffers and images an address inside that mapping.
+PVR_NO_SHARED_MEM_MAPPING=1 restores the old behaviour.
+
+SurrealEngine CityIntro: 22.5 -> 26.7 fps.
+
+Generated-by: LLM
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_device.c | 59 +++++++++++++++++++++++++++++
+ src/imagination/vulkan/pvr_device.h | 11 ++++++
+ 2 files changed, 70 insertions(+)
+
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index 767b151bae3..81e98b8dfd0 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -239,6 +239,10 @@ VkResult pvr_AllocateMemory(VkDevice _device,
+    if (!mem)
+       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+ 
++   simple_mtx_init(&mem->whole_mtx, mtx_plain);
++   mem->whole_vma = NULL;
++   mem->whole_failed = false;
++
+    vk_foreach_struct_const (sType, ext, pAllocateInfo->pNext) {
+       switch ((unsigned)sType) {
+       case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
+@@ -458,6 +462,12 @@ void pvr_FreeMemory(VkDevice _device,
+    if (mem->bo->map)
+       device->ws->ops->buffer_unmap(mem->bo, false);
+ 
++   if (mem->whole_vma) {
++      device->ws->ops->vma_unmap(mem->whole_vma);
++      device->ws->ops->heap_free(mem->whole_vma);
++   }
++   simple_mtx_destroy(&mem->whole_mtx);
++
+    device->ws->ops->buffer_destroy(mem->bo);
+ 
+    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
+@@ -665,6 +675,51 @@ VkResult pvr_bind_memory(struct pvr_device *device,
+    assert(offset % alignment == 0);
+    assert(offset < mem->bo->size);
+ 
++   /* Bind inside the mapping of the whole memory object: no new GPU VA range
++    * and no VM_MAP ioctl per binding.
++    */
++   static int shared_mapping = -1;
++   if (shared_mapping < 0)
++      shared_mapping = !debug_get_bool_option("PVR_NO_SHARED_MEM_MAPPING", false);
++
++   /* The heap gives page aligned addresses (as for the per binding mapping
++    * below, whose address keeps the in-page part of offset), so an address in
++    * the whole mapping is aligned at least as well.
++    */
++   const uint64_t whole_alignment = device->heaps.general_heap->page_size;
++   if (shared_mapping && offset + size <= mem->bo->size) {
++      simple_mtx_lock(&mem->whole_mtx);
++      if (!mem->whole_vma && !mem->whole_failed) {
++         struct pvr_winsys_vma *whole_vma;
++         VkResult whole_result =
++            device->ws->ops->heap_alloc(device->heaps.general_heap,
++                                        mem->bo->size,
++                                        whole_alignment,
++                                        &whole_vma);
++         if (whole_result == VK_SUCCESS) {
++            whole_result = device->ws->ops->vma_map(whole_vma,
++                                                    mem->bo,
++                                                    0,
++                                                    mem->bo->size,
++                                                    &mem->whole_addr);
++            if (whole_result == VK_SUCCESS)
++               mem->whole_vma = whole_vma;
++            else
++               device->ws->ops->heap_free(whole_vma);
++         }
++         mem->whole_failed = !mem->whole_vma;
++      }
++      struct pvr_winsys_vma *whole = mem->whole_vma;
++      pvr_dev_addr_t whole_addr = mem->whole_addr;
++      simple_mtx_unlock(&mem->whole_mtx);
++
++      if (whole) {
++         *dev_addr_out = PVR_DEV_ADDR_OFFSET(whole_addr, offset);
++         *vma_out = NULL;
++         return VK_SUCCESS;
++      }
++   }
++
+    result = device->ws->ops->heap_alloc(device->heaps.general_heap,
+                                         virt_size,
+                                         alignment,
+@@ -690,6 +745,10 @@ err_out:
+ 
+ void pvr_unbind_memory(struct pvr_device *device, struct pvr_winsys_vma *vma)
+ {
++   /* NULL: bound inside the memory object's whole mapping (pvr_bind_memory) */
++   if (!vma)
++      return;
++
+    device->ws->ops->vma_unmap(vma);
+    device->ws->ops->heap_free(vma);
+ }
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index f7b9d8c4fbf..d1589e3b986 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -24,6 +24,7 @@
+ 
+ #include "util/hash_table.h"
+ #include "util/mesa-blake3.h"
++#include "util/simple_mtx.h"
+ 
+ #include "ds/pvr_driver_ds.h"
+ #include "pvr_bo.h"
+@@ -240,6 +241,16 @@ struct pvr_device {
+ struct pvr_device_memory {
+    struct vk_device_memory vk;
+    struct pvr_winsys_bo *bo;
++
++   /* The whole memory object mapped once into the general heap, made on the
++    * first bind: further buffers and images bound to it get an address in
++    * this mapping instead of a VM_MAP ioctl each (Zink suballocates many
++    * short lived buffers from a few memory objects).
++    */
++   simple_mtx_t whole_mtx;
++   struct pvr_winsys_vma *whole_vma;
++   pvr_dev_addr_t whole_addr;
++   bool whole_failed;
+ };
+ 
+ VK_DEFINE_NONDISP_HANDLE_CASTS(pvr_device_memory,

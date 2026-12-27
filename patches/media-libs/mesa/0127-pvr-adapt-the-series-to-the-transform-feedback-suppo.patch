@@ -1,0 +1,232 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 01:10:01 +0100
+Subject: [PATCH] pvr: adapt the series to the transform feedback support of
+ Mesa 26.3
+
+Mesa 26.3 added transform feedback. Git merges the series without a conflict,
+but these places do not fit together:
+
+- pvr_pipeline_destroy_shader_data() has a new parameter for vertex shaders,
+  the calls added by the series lack it (build error).
+- pco_vs_data has a separately allocated xfb_info. The pipeline cache copies
+  pco_data including this pointer, which is dangling when the entry is loaded.
+  Do not store such pipelines and clear the pointer on load.
+- vkCreateDevice creates a dummy render target dataset before the dataset cache
+  of the series is initialized: every program crashed. Initialize the cache
+  first and release it in the error path.
+- Push descriptors: the set gets its layout and mapping only when it is flushed.
+  The choice of the fragment shader variant reads the set and ran before that:
+  crash in pvr_desc_checks_fail(), for example in KWin. Flush first.
+- The images written by push descriptors were noted in a temporary set, so a
+  pending clear of such an image could run after the draw that reads it.
+- vkCmdDrawIndirectByteCountEXT did not mark pending clears as read.
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  | 18 ++++++++----
+ .../vulkan/pvr_arch_descriptor_set.c          | 14 +++++++++
+ src/imagination/vulkan/pvr_arch_device.c      |  5 +++-
+ src/imagination/vulkan/pvr_arch_pipeline.c    | 29 ++++++++++++++-----
+ 4 files changed, 51 insertions(+), 15 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index da8e420eefb..d8f177f8ec2 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -9833,9 +9833,8 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+       &cmd_buffer->vk.dynamic_graphics_state;
+    const struct pvr_graphics_pipeline *const gfx_pipeline = state->gfx_pipeline;
+    const pco_data *const vs_data = &gfx_pipeline->vs_data;
++   const pco_data *fs_data;
+    bool fs_flipped;
+-   const pco_data *const fs_data =
+-      pvr_gfx_select_fs_variant(cmd_buffer, &fs_flipped);
+    struct pvr_sub_cmd_gfx *sub_cmd;
+    bool fstencil_writemask_zero;
+    bool bstencil_writemask_zero;
+@@ -9843,6 +9842,15 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+    bool bstencil_keep;
+    VkResult result;
+ 
++   /* Before anything reads the bound descriptor sets on the CPU, as the choice
++    * of the fragment shader variant does.
++    */
++   result = pvr_flush_push_descriptors(cmd_buffer, &state->gfx_desc_state);
++   if (result != VK_SUCCESS)
++      return result;
++
++   fs_data = pvr_gfx_select_fs_variant(cmd_buffer, &fs_flipped);
++
+    pvr_arch_cmd_buffer_start_sub_cmd(cmd_buffer, PVR_SUB_CMD_TYPE_GRAPHICS);
+ 
+    result = pvr_arch_validate_xfb_state(cmd_buffer);
+@@ -9986,10 +9994,6 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+    bool skip_fs = fragment_shader_state->is_passthrough &&
+                   !pvr_needs_fs_passthrough(dynamic_state);
+ 
+-   result = pvr_flush_push_descriptors(cmd_buffer, &state->gfx_desc_state);
+-   if (result != VK_SUCCESS)
+-      return result;
+-
+    if (state->dirty.fragment_descriptors && !skip_fs) {
+       result = pvr_setup_descriptor_mappings(
+          cmd_buffer,
+@@ -10749,6 +10753,8 @@ void PVR_PER_ARCH(CmdDrawIndirectByteCountEXT)(VkCommandBuffer commandBuffer,
+    if (result != VK_SUCCESS)
+       return;
+ 
++   pvr_clear_fold_note_reads(cmd_buffer);
++
+    result = pvr_validate_draw_state(cmd_buffer);
+    if (result != VK_SUCCESS)
+       return;
+diff --git a/src/imagination/vulkan/pvr_arch_descriptor_set.c b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+index 98ea0d35ec6..8cfec2830ea 100644
+--- a/src/imagination/vulkan/pvr_arch_descriptor_set.c
++++ b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+@@ -737,6 +737,13 @@ void PVR_PER_ARCH(push_descriptor_set_update)(
+          UNREACHABLE("Unknown descriptor type");
+       }
+    }
++
++   /* The writes above were noted in the temporary set, but the draw looks at
++    * instantiate_set. Descriptors pushed earlier stay valid, so just assume that
++    * any image may be read, see pvr_set_may_read_image().
++    */
++   if (set->num_images || set->images_overflow)
++      push_set->instantiate_set.images_overflow = true;
+ }
+ 
+ void PVR_PER_ARCH(push_descriptor_set_update_template)(
+@@ -868,4 +875,11 @@ void PVR_PER_ARCH(push_descriptor_set_update_template)(
+          UNREACHABLE("Unknown descriptor type");
+       }
+    }
++
++   /* The writes above were noted in the temporary set, but the draw looks at
++    * instantiate_set. Descriptors pushed earlier stay valid, so just assume that
++    * any image may be read, see pvr_set_may_read_image().
++    */
++   if (set->num_images || set->images_overflow)
++      push_set->instantiate_set.images_overflow = true;
+ }
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index ea1ea47108b..6c6f5a8cec7 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -951,6 +951,9 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+    if (result != VK_SUCCESS)
+       goto err_pvr_robustness_buffer_finish;
+ 
++   /* Before the first render target dataset is created. */
++   pvr_rt_dataset_cache_init(device);
++
+    /* Render target state for geometry-only kicks outside a render pass. */
+    result = pvr_device_dummy_rt_init(device);
+    if (result != VK_SUCCESS)
+@@ -972,7 +975,6 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+ 
+    simple_mtx_init(&device->rs_mtx, mtx_plain);
+    list_inithead(&device->render_states);
+-   pvr_rt_dataset_cache_init(device);
+ 
+    simple_mtx_init(&device->load_op_cache_mtx, mtx_plain);
+    device->load_op_cache = NULL;
+@@ -984,6 +986,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+    return VK_SUCCESS;
+ 
+ err_pvr_border_color_table_finish:
++   pvr_rt_dataset_cache_finish(device);
+    pvr_arch_border_color_table_finish(device);
+ 
+ err_pvr_robustness_buffer_finish:
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index e087d90437b..cc89003a21c 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -1421,7 +1421,7 @@ pvr_destroy_alt_fragment_variant(struct pvr_device *const device,
+    vk_free2(&device->vk.alloc, allocator, alt->pds_fragment_program_buffer);
+    vk_free2(&device->vk.alloc, allocator, alt->pds_coeff_program_buffer);
+    pvr_bo_suballoc_free(alt->shader_bo);
+-   pvr_pipeline_destroy_shader_data(&gfx_pipeline->fs_data_alt);
++   pvr_pipeline_destroy_shader_data(&gfx_pipeline->fs_data_alt, false);
+    gfx_pipeline->has_alt_fs = false;
+ }
+ 
+@@ -3442,7 +3442,7 @@ err_free_coeff_program:
+ err_free_bo:
+    pvr_bo_suballoc_free(slot->shader_bo);
+ err_destroy_data:
+-   pvr_pipeline_destroy_shader_data(&gfx_pipeline->fs_data);
++   pvr_pipeline_destroy_shader_data(&gfx_pipeline->fs_data, false);
+ 
+ restore:
+    gfx_pipeline->fs_data = checked_data;
+@@ -3662,6 +3662,12 @@ static bool pvr_blob_read_shader(struct blob_reader *blob,
+    pco_data data;
+    blob_copy_bytes(blob, &data, sizeof(data));
+ 
++   /* Pipelines with transform feedback are not stored, see
++    * pvr_graphics_pipeline_cache_store(): never trust a stored pointer.
++    */
++   if (stage == MESA_SHADER_VERTEX)
++      data.vs.xfb_info = NULL;
++
+    for (unsigned u = 0; u < ARRAY_SIZE(data.common.desc_sets); ++u)
+       data.common.desc_sets[u].bindings = NULL;
+ 
+@@ -3698,7 +3704,7 @@ static bool pvr_blob_read_shader(struct blob_reader *blob,
+    }
+ 
+    if (!*shader_out) {
+-      pvr_pipeline_destroy_shader_data(&data);
++      pvr_pipeline_destroy_shader_data(&data, stage == MESA_SHADER_VERTEX);
+       return false;
+    }
+ 
+@@ -3719,6 +3725,12 @@ pvr_graphics_pipeline_cache_store(struct pvr_device *device,
+    if (!cache)
+       return;
+ 
++   /* The transform feedback info is a separate allocation that the blob does
++    * not contain.
++    */
++   if (vs && pco_shader_data(vs)->vs.xfb_info)
++      return;
++
+    struct blob blob;
+    blob_init(&blob);
+ 
+@@ -3803,11 +3815,11 @@ pvr_graphics_pipeline_cache_load(struct pvr_device *device,
+ out:
+    if (!ok) {
+       if (*vs)
+-         pvr_pipeline_destroy_shader_data(pco_shader_data(*vs));
++         pvr_pipeline_destroy_shader_data(pco_shader_data(*vs), true);
+       if (*fs)
+-         pvr_pipeline_destroy_shader_data(pco_shader_data(*fs));
++         pvr_pipeline_destroy_shader_data(pco_shader_data(*fs), false);
+       if (*alt_fs)
+-         pvr_pipeline_destroy_shader_data(pco_shader_data(*alt_fs));
++         pvr_pipeline_destroy_shader_data(pco_shader_data(*alt_fs), false);
+       *vs = *fs = *alt_fs = NULL;
+    }
+ 
+@@ -4075,7 +4087,8 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+              !shader_data[stage].common.checks_versioned)
+             break;
+ 
+-         pvr_pipeline_destroy_shader_data(&shader_data[stage]);
++         pvr_pipeline_destroy_shader_data(&shader_data[stage],
++                                          stage == MESA_SHADER_VERTEX);
+          nir_shaders[stage] = unversioned_nir[stage];
+          shader_data[stage] = *unversioned_data[stage];
+          shader_data[stage].common.no_check_versioning = true;
+@@ -4108,7 +4121,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+        * context.
+        */
+       if (!alt_fs_shader)
+-         pvr_pipeline_destroy_shader_data(alt_fs_data);
++         pvr_pipeline_destroy_shader_data(alt_fs_data, false);
+    }
+ 
+    if (*fs)

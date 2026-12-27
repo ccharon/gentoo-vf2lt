@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Bas=20Magr=C3=A9?= <bas@opvolger.net>
+Date: Sat, 19 Dec 2026 04:49:13 +0100
+Subject: [PATCH] pvr: keep up to 32 freed suballocator buffers
+
+Command buffers free their sub-allocations on every reset. With one cached
+buffer all others were unmapped (VM_UNMAP, a synchronous MMU flush taking
+milliseconds in Zink's submit thread that SwapBuffers waits for) and
+allocated again for the next frame. Keep up to 32 buffers / 32 MiB and
+reuse the best fitting one.
+
+SurrealEngine CityIntro: 26.7 -> 28.0 fps.
+
+Generated-by: LLM
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_bo.c | 39 +++++++++++++++++++++++----------
+ src/imagination/vulkan/pvr_bo.h | 12 ++++++++--
+ 2 files changed, 37 insertions(+), 14 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_bo.c b/src/imagination/vulkan/pvr_bo.c
+index 445f756c0a6..b060fc39d6e 100644
+--- a/src/imagination/vulkan/pvr_bo.c
++++ b/src/imagination/vulkan/pvr_bo.c
+@@ -537,7 +537,10 @@ void pvr_bo_suballocator_init(struct pvr_suballocator *allocator,
+ void pvr_bo_suballocator_fini(struct pvr_suballocator *allocator)
+ {
+    pvr_bo_free(allocator->device, allocator->bo);
+-   pvr_bo_free(allocator->device, allocator->bo_cached);
++   for (uint32_t i = 0; i < allocator->num_cached; i++)
++      pvr_bo_free(allocator->device, allocator->bo_cached[i]);
++   allocator->num_cached = 0;
++   allocator->cached_bytes = 0;
+ 
+    simple_mtx_destroy(&allocator->mtx);
+ }
+@@ -621,15 +624,23 @@ VkResult pvr_bo_suballoc(struct pvr_suballocator *allocator,
+ 
+    alloc_size = MAX2(aligned_size, ALIGN_POT(allocator->default_size, align));
+ 
+-   if (allocator->bo_cached) {
+-      struct pvr_winsys_bo *bo_cached = allocator->bo_cached->bo;
+-
+-      if (alloc_size <= bo_cached->size)
+-         allocator->bo = allocator->bo_cached;
+-      else
+-         pvr_bo_free(allocator->device, allocator->bo_cached);
+-
+-      allocator->bo_cached = NULL;
++   /* Reuse the smallest cached buffer that is big enough (most recently
++    * cached first among equals).
++    */
++   {
++      int best = -1;
++      for (int i = (int)allocator->num_cached - 1; i >= 0; i--) {
++         uint64_t sz = allocator->bo_cached[i]->bo->size;
++         if (sz >= alloc_size &&
++             (best < 0 || sz < allocator->bo_cached[best]->bo->size))
++            best = i;
++      }
++      if (best >= 0) {
++         allocator->bo = allocator->bo_cached[best];
++         allocator->cached_bytes -= allocator->bo->bo->size;
++         allocator->bo_cached[best] =
++            allocator->bo_cached[--allocator->num_cached];
++      }
+    }
+ 
+    if (!allocator->bo) {
+@@ -677,9 +688,13 @@ void pvr_bo_suballoc_free(struct pvr_suballoc_bo *suballoc_bo)
+ 
+    simple_mtx_lock(&suballoc_bo->allocator->mtx);
+ 
++   struct pvr_suballocator *allocator = suballoc_bo->allocator;
+    if (p_atomic_read(&suballoc_bo->bo->ref_count) == 1 &&
+-       !suballoc_bo->allocator->bo_cached) {
+-      suballoc_bo->allocator->bo_cached = suballoc_bo->bo;
++       allocator->num_cached < PVR_SUBALLOC_CACHE_MAX &&
++       allocator->cached_bytes + suballoc_bo->bo->bo->size <=
++          PVR_SUBALLOC_CACHE_MAX_BYTES) {
++      allocator->bo_cached[allocator->num_cached++] = suballoc_bo->bo;
++      allocator->cached_bytes += suballoc_bo->bo->bo->size;
+    } else {
+       pvr_bo_free(suballoc_bo->allocator->device, suballoc_bo->bo);
+    }
+diff --git a/src/imagination/vulkan/pvr_bo.h b/src/imagination/vulkan/pvr_bo.h
+index bf9c22a5882..2adc65a6c8a 100644
+--- a/src/imagination/vulkan/pvr_bo.h
++++ b/src/imagination/vulkan/pvr_bo.h
+@@ -72,8 +72,16 @@ struct pvr_suballocator {
+ 
+    /* Current buffer object where sub-allocations are made from */
+    struct pvr_bo *bo;
+-   /* Previous buffer that can be used when a new buffer object is needed */
+-   struct pvr_bo *bo_cached;
++   /* Previous buffers that can be used when a new buffer object is needed.
++    * Command buffers free their sub-allocations on every reset: with only one
++    * cached buffer, all others were unmapped (a synchronous firmware MMU
++    * flush) and allocated again for the next frame.
++    */
++#define PVR_SUBALLOC_CACHE_MAX 32
++#define PVR_SUBALLOC_CACHE_MAX_BYTES (32u * 1024u * 1024u)
++   struct pvr_bo *bo_cached[PVR_SUBALLOC_CACHE_MAX];
++   uint32_t num_cached;
++   uint64_t cached_bytes;
+    /* Track from where to start the next sub-allocation */
+    uint32_t next_offset;
+ };
