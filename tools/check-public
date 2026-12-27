@@ -19,9 +19,21 @@ scan() { # $1 = description, text on stdin
   grep -qiaFf "$terms" "$t" && hit "$1: personal term"
   grep -qaE -e "$secrets" "$t" && hit "$1: possible secret"
   rm -f "$t"; }
+# Screenshots are allowed only as docs/screenshots/*.png without metadata: nothing but the chunks that make up the picture
+clean_png() { python3 -c '
+import struct, sys
+b = sys.stdin.buffer.read()
+ok, i, last = b[:8] == b"\x89PNG\r\n\x1a\n", 8, b""
+while ok and i < len(b):
+    last, size = b[i + 4:i + 8], struct.unpack(">I", b[i:i + 4].rjust(4, b"\0"))[0]
+    ok, i = last in (b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"), i + size + 12
+    if last == b"IEND":
+        break
+sys.exit(not (ok and last == b"IEND" and i == len(b)))'; }
 if [ "${1:-}" = --all ]; then files=$(git ls-files); ref=HEAD; else files=$(git diff --cached --name-only --diff-filter=ACMR); ref=; fi
 while IFS= read -r f; do [ -n "$f" ] || continue
-  case "$f" in *.jpg|*.jpeg|*.png|*.heic|*.img|*.zst|*.xz|*.gz|*.bin|*.key|*.pem|*.nmconnection|*shadow*|*machine-id|*ssh_host_*) hit "$f: file type not allowed";; esac
+  case "$f" in docs/screenshots/*.png) git show "$ref:$f" | clean_png || hit "$f: not a PNG or contains metadata";;
+    *.jpg|*.jpeg|*.png|*.heic|*.img|*.zst|*.xz|*.gz|*.bin|*.key|*.pem|*.nmconnection|*shadow*|*machine-id|*ssh_host_*) hit "$f: file type not allowed";; esac
   echo "$f" | scan "file name $f"; git show "$ref:$f" | scan "$f"
 done <<< "$files"
 if [ "${1:-}" = --all ]; then

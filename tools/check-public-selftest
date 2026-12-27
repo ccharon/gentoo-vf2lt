@@ -11,4 +11,16 @@ t zz-key.txt "-----BEGIN OPENSSH ""PRIVATE KEY-----"
 t zz-token.txt "ghp""_abcdefghijklmnopqrstuvwxyz0123456789"
 t zz-hash.txt "root:$""6$""abcdefgh$""xyz:1::"
 t zz.nmconnection "harmless"
+t zz.png "harmless"
+t docs/screenshots/zz.png "harmless"
+# a valid picture passes, the same one with a text chunk does not
+p=docs/screenshots/zz.png
+mkpng() { python3 -c '
+import struct, sys, zlib
+c = lambda n, d: struct.pack(">I", len(d)) + n + d + struct.pack(">I", zlib.crc32(n + d))
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + c(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+    + (c(b"tEXt", b"Comment\0x") if sys.argv[1] == "meta" else b"") + c(b"IDAT", zlib.compress(b"\0\0")) + c(b"IEND", b""))' "$1" > $p; git add -f $p; }
+mkpng plain; if tools/check-public >/dev/null 2>&1; then echo "accepted: plain picture"; else echo "WRONGLY REJECTED: plain picture"; rc=1; fi
+mkpng meta; if tools/check-public >/dev/null 2>&1; then echo "SLIPPED THROUGH: picture with metadata"; rc=1; else echo "rejected: picture with metadata"; fi
+git rm -qf --cached $p; rm -f $p
 exit $rc
