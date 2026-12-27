@@ -44,7 +44,8 @@ Copying memory with the CPU reaches about 496 MB/s.
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
 - No boot text on the monitor: the factory U-Boot shows its logo but prints to the serial port only. Mainline U-Boot
-  2026.10 has no display driver for the JH7110, so not even the logo appears with it.
+  2026.10 has no display driver for the JH7110, so not even the logo appears with it, and the systemd-boot menu is
+  only on the serial port. The kernel shows its messages from about 1.2 s after its start.
 - Ethernet receives with errors: about 1 % of the packets (`rx_errors`), 32 to 34 Mbit/s towards the board, 590 to 660
   from it (the PC was on Wi-Fi). Same with the factory U-Boot and with 2026.10-r1, so U-Boot is not the cause. Only one
   cable tried; next suspect is the RX delay of the YT8531 PHY in the device tree.
@@ -58,6 +59,8 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-27: Kernel 7.3.11 rebuilt with the HDMI drivers built in: text console after 1.2 s instead of 7.6 s. The GPU
+  driver stays a module (needs its firmware from the root file system) and is ready 2 s before SDDM starts.
 - 2026-12-27: Mainline U-Boot 2026.10-r1 replaces the factory U-Boot in the SPI flash. `-r1` switches on the power of the
   M.2 slot (`docs/patches.md`, section U-Boot). First started from RAM with `tools/uart-boot`, then flashed.
 - 2026-12-27: Moved to the SSD with `vf2lt-install-ssd`. Boot takes about 10 s from kernel start to the login screen

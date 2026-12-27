@@ -116,8 +116,14 @@ C=/usr/src/linux-$V-gentoo-dist/.config
 # every requested option must really be set, merge_config silently drops unmet ones
 grep '^CONFIG' /etc/kernel/config.d/50-vf2lt.config | while read -r l; do grep -qxF "$l" "$C" || echo "MISSING $l"; done
 ls /lib/modules/$V-gentoo-dist/dtb/starfive/*visionfive-2-lite.dtb
+# rebuilt the same version with a driver changed from =m to =y? Old .ko files can stay behind and break other modules
+# (seen: a stale drm_kms_helper.ko kept powervr from loading). This must print nothing; else delete them, run depmod:
+M=/lib/modules/$V-gentoo-dist; while read -r m; do [ -e "$M/$m" ] && echo "STALE $m"; done < $M/modules.builtin
 ls -l /boot/EFI/Linux /boot/vf2lt; df -h /boot
 ```
+
+The same version overwrites the UKI: first copy it to another name in `/boot/EFI/Linux`, archive `/lib/modules/$V-gentoo-dist`
+and set `default` in `/boot/loader/loader.conf`.
 
 After the reboot approved by the human: `uname -r`, `dmesg -l err,warn`,
 `dmesg | grep -iE 'xpbmtuc|powervr|verisilicon|inno|aic'`, HDMI picture, Wi-Fi, audio, `lsblk`.
