@@ -1,0 +1,17 @@
+# System default for all users (~/.config/kwinrc wins). Effects that redraw large areas or animate are
+# off: the GPU of the board is slow. They can be enabled again in System Settings > Desktop Effects.
+[Plugins]
+blurEnabled=false
+contrastEnabled=false
+dialogparentEnabled=false
+dimscreenEnabled=false
+fadingpopupsEnabled=false
+frozenappEnabled=false
+fullscreenEnabled=false
+loginEnabled=false
+logoutEnabled=false
+maximizeEnabled=false
+scaleEnabled=false
+slideEnabled=false
+slidingpopupsEnabled=false
+squashEnabled=false

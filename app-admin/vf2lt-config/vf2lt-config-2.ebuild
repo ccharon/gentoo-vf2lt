@@ -3,7 +3,7 @@
 
 EAPI=8
 
-inherit systemd
+inherit systemd tmpfiles
 DESCRIPTION="VisionFive 2 Lite system configuration, SSD installer and helpers"
 HOMEPAGE="https://wiki.gentoo.org/wiki/StarFive_VisionFive_2"
 S="${WORKDIR}"
@@ -47,6 +47,12 @@ src_install() {
 	insinto /usr/share/kglobalaccel
 	doins "${FILESDIR}"/shortcuts/*.desktop
 
+	insinto /etc/xdg
+	doins "${FILESDIR}/kwinrc"
+	insinto /usr/lib/NetworkManager/conf.d
+	newins "${FILESDIR}/nm-wifi.conf" 50-vf2lt-wifi.conf
+	newtmpfiles "${FILESDIR}/cpufreq.conf" vf2lt-cpufreq.conf
+
 	# same look for GTK programs
 	insinto /etc/xdg/gtk-3.0  # /etc/gtk-3.0/settings.ini belongs to gtk+
 	newins "${FILESDIR}/gtk-settings.ini" settings.ini
@@ -67,6 +73,7 @@ src_install() {
 }
 
 pkg_postinst() {
+	tmpfiles_process vf2lt-cpufreq.conf
 	if [[ -z ${ROOT} ]] && type -P dconf >/dev/null; then
 		dconf update
 	fi
