@@ -1,6 +1,6 @@
 # Status
 
-Last change: 2026-12-27. The system runs on the board from the SD card, booted by the factory U-Boot: desktop
+Last change: 2026-12-27. The system runs on the board from the NVMe SSD (before that from the SD card), booted by the factory U-Boot: desktop
 on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 
 | Component | Version | Built | QEMU | Board |
@@ -10,7 +10,7 @@ on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Boot chain, direct fallback | same | yes | works with both | open |
 | Mesa | 26.3.2 + 127 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
-| `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | open |
+| `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes) | `vf2lt-flash-spi` open (tested on simulated flash) |
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
@@ -42,6 +42,8 @@ Copying memory with the CPU reaches about 496 MB/s.
 - HDMI output: 4K at 30 Hz or 1440p at 60 Hz at most (board specification, patch 0058).
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
+- No boot text on the monitor: the factory U-Boot shows its logo but prints to the serial port only. Mainline U-Boot
+  2026.10 has no display driver for the JH7110, so not even the logo appears with it.
 - PowerVR Vulkan is marked experimental for this GPU in Mesa.
 
 - An expired password cannot be changed in SDDM (it only reports a failed login). Therefore
@@ -49,6 +51,8 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-27: Moved to the SSD with `vf2lt-install-ssd`. Boot takes about 10 s from kernel start to the login screen
+  (`systemd-analyze`). Sequential read about 175 MB/s. `fstrim.timer` enabled by hand on the board.
 - 2026-12-27: `vf2lt-config-3`: thin black dashes on the screen fixed by denying access to `/dev/udmabuf`
   (explanation in `docs/patches.md`, section KWin). Confirmed by eye and by reading back KWin's buffers.
 - 2026-12-27: Mesa: 127 patches instead of 7 (`docs/patches.md`), about nine times faster. The first build of it
