@@ -68,7 +68,10 @@ Copying memory with the CPU reaches about 496 MB/s.
   (`/etc/systemd/zram-generator.conf`, written by `image/build/50-target.sh`). Measured on the board with small test
   programs: first use of 256 MiB takes 255 instead of 780 ms with 2 MiB pages, a random access 181 instead of 250 ns.
   4 KiB blocks of shared libraries: lz4 packs 46 MB/s and unpacks 110 MB/s (ratio 2.06), zstd 17 and 31 MB/s (2.34).
-  The effect of `page-cluster` was not measured, and the settings have not yet run together on the board.
+  The effect of `page-cluster` was not measured. All settings are active on the board. In practice the gain is small where
+  computing dominates: Claude Code under box64 starts in 38.1 instead of 39.4 s (two pairs of runs, with and without THP).
+  Changing the zram algorithm at run time: `swapoff` also stops the setup service, whose reset can fail with `Device or
+  resource busy`. Then `echo 1 > /sys/block/zram0/reset` and `systemctl start dev-zram0.swap`, or reboot.
 - 2026-12-27: U-Boot 2026.10-r2: console and systemd-boot menu on HDMI, USB keyboard, patches 0002 to 0005
   (`docs/patches.md`, section U-Boot). Tested on the board, loaded from the SSD by the flashed -r1: 10 of 10 Linux boots
   with a picture before patch 0005 was added, 5 of 5 with all patches. Then the background color was changed to black
