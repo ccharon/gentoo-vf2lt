@@ -18,6 +18,13 @@ cat > /etc/portage/bashrc <<'M'
 # use the native x86 cross toolchain from /xtools
 export PATH="/xtools/bin:${PATH}"
 M
+mkdir -p /etc/portage/env/www-client; cat > /etc/portage/env/www-client/firefox <<'M'
+# Build container only: under qemu-user, starting a missing program ends with status 127 instead of ENOENT.
+# NSS passes CC="gcc -std=gnu17" as one word and expects the OSError. Treat both the same.
+post_src_prepare() {
+	sed -i "s/^    except OSError:\$/    except (OSError, subprocess.CalledProcessError):/" security/nss/coreconf/werror.py || die
+}
+M
 sed -i 's/^MAKEOPTS.*/MAKEOPTS="-j12 -l22"/' /etc/portage/env/lowmem.conf
 [ -z "$BOOTSTRAP" ] || cp /build/bootstrap-use /etc/portage/package.use/zz-bootstrap
 ln -sfn /var/db/repos/vf2lt/patches /etc/portage/patches
