@@ -6,6 +6,9 @@ Portage configuration and the scripts used to build the image.
 - Maintenance and updates: [AGENTS.md](AGENTS.md)
 - Patches and their origin: [docs/patches.md](docs/patches.md)
 - Tested state: [docs/status.md](docs/status.md)
+- Screenshots from boot to desktop: [docs/screenshots](docs/screenshots/README.md)
+
+![LXQt desktop](docs/screenshots/7-lxqt-windows.png)
 
 To use it as an overlay (`/etc/portage/repos.conf/vf2lt.conf`):
 

@@ -39,6 +39,7 @@ patch with origin and purpose).
 | `image/rootfs/etc/portage` | template for `/etc/portage` | copied at image build, then synced by hand |
 | `image/rootfs/etc/kernel/config.d/50-vf2lt.config` | kernel options | same |
 | `image/build` | image build scripts for the PC | PC only |
+| `docs/screenshots` | pictures from QEMU, no metadata, user `gentoo` | - |
 | `tools/` | `vf2lt-patch-check`, `check-public`, git hooks | run directly |
 
 When you change `/etc/portage` or `/etc/kernel` on the board, make the same change here
