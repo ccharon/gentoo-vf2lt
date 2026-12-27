@@ -11,7 +11,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Mesa | 26.3.2 + 127 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
-| U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2: menu on HDMI and USB keyboard work, started by the U-Boot in the flash, not flashed yet. -r1 is flashed and boots the SSD |
+| U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
 | Ethernet | - | yes | cannot be emulated | 1 Gbit/s link, about 1 % receive errors, see Known limits |
@@ -50,7 +50,7 @@ Copying memory with the CPU reaches about 496 MB/s.
 - The monitor sometimes finds no signal after Linux switches from 1920x1080 to 2560x1440: seen once at a boot and in the
   second of 10 planned restarts of SDDM, one monitor, one cable. The registers of the HDMI transmitter were the same with
   and without a picture. Pulling the cable for some seconds helped, switching the monitor off and on did not. Cause
-  open (cable, signal strength, or too short a pause).
+  open (cable, signal strength, or too short a pause). `vf2lt-config-5` avoids it: the greeter uses 1920x1080, too.
 - Ethernet receives with errors: about 1 % of the packets (`rx_errors`), 32 to 34 Mbit/s towards the board, 590 to 660
   from it (the PC was on Wi-Fi). Same with the factory U-Boot and with 2026.10-r1, so U-Boot is not the cause. Only one
   cable tried; next suspect is the RX delay of the YT8531 PHY in the device tree.
@@ -64,6 +64,8 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-27: `vf2lt-config-5`: the SDDM greeter uses 1920x1080 like the console, see Known limits. 10 of 10 restarts of
+  SDDM with this resolution had a picture.
 - 2026-12-27: `vf2lt-config-4`: transparent huge pages `always`, `vm.page-cluster=0`; zram uses lz4 instead of zstd
   (`/etc/systemd/zram-generator.conf`, written by `image/build/50-target.sh`). Measured on the board with small test
   programs: first use of 256 MiB takes 255 instead of 780 ms with 2 MiB pages, a random access 181 instead of 250 ns.

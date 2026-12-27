@@ -191,7 +191,8 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
 - Resolution and scaling: System Settings (`kscreen`), not the "global scaling" of LXQt (X11 only).
   Monitor off when idle: `/etc/xdg/lxqt/power.conf` calls `kscreen-doctor`.
 - Default resolution 1920x1080 at 60 Hz: `video=` in `/etc/kernel/cmdline` for the console, `vf2lt-first-mode`
-  once per user for the desktop. KWin ignores `video=` and matches `kwinoutputconfig.json` only by EDID.
+  once per user for the desktop and at every start for the SDDM greeter (`sddm.conf`). KWin ignores `video=` and matches
+  `kwinoutputconfig.json` only by EDID.
 - Global shortcuts: `/usr/share/kglobalaccel/vf2lt-*.desktop` (`X-KDE-Shortcuts`). KWin ignores entries with
   `NoDisplay=true` and reads the directory only at login.
 - On Wayland the LXQt dialogs for shortcuts, pointer speed, touchpad and keyboard layout are inactive;
