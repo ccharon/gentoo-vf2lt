@@ -12,3 +12,10 @@ net-misc/networkmanager -modemmanager -bluetooth -ppp wifi tools
 media-video/pipewire sound-server pipewire-alsa
 # required by the file/print dialog of the portal
 dev-qt/qtbase cups
+
+# Kate: language servers, but no speech output
+kde-apps/kate-addons lspclient
+dev-qt/qtspeech -speechd
+
+# Browser: LLVM 22 like Mesa, no second LLVM, built with GCC
+www-client/firefox llvm_slot_22 -llvm_slot_23 -clang -telemetry -system-libvpx
