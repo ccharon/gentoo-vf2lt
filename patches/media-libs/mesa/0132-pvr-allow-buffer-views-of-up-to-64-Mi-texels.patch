@@ -1,0 +1,41 @@
+From 39595521dbb08ccbb52c1c5708021fd5716def83 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 22:38:28 +0100
+Subject: [PATCH] pvr: allow buffer views of up to 64 Mi texels
+
+A buffer view is sampled as a linear image of 8192 texels per row, so the
+number of rows is what limits it, yet only 65536 texels were advertised.
+
+Mesa's uploads from pixel buffer objects read the buffer through such a
+view. Above the limit they fall back to a copy by the CPU, which reads
+from write-combined memory: 1920x1080 RGBA8 took 181 ms, nearly all of it
+CPU time, and takes 8.6 ms now.
+
+Tested with views of 65535 up to 67108864 texels on a BXE-4-32.
+---
+ src/imagination/vulkan/pvr_physical_device.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 38e1182c87e..dffc298f243 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -30,6 +30,7 @@
+ #include "pco/pco.h"
+ #include "pco_uscgen_programs.h"
+ 
++#include "pvr_buffer.h"
+ #include "pvr_device.h"
+ #include "pvr_dump_info.h"
+ #include "pvr_entrypoints.h"
+@@ -773,7 +774,9 @@ static bool pvr_physical_device_get_properties(
+       .maxImageDimension3D = pvr_get_texture_extent_max_z(dev_info),
+       .maxImageDimensionCube = max_render_size,
+       .maxImageArrayLayers = rogue_get_render_size_max_z(dev_info),
+-      .maxTexelBufferElements = 64U * 1024U,
++      /* A buffer view is a linear image of this width, see CreateBufferView. */
++      .maxTexelBufferElements =
++         PVR_BUFFER_VIEW_WIDTH * MIN2(max_render_size, PVR_BUFFER_VIEW_WIDTH),
+       .maxUniformBufferRange = 16U * 1024U,
+       .maxStorageBufferRange = 128U * 1024U * 1024U,
+       .maxPushConstantsSize = 128U,
