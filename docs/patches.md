@@ -49,10 +49,11 @@ Deliberately **not** included:
 | No. | Purpose | Source | Required |
 |---|---|---|---|
 | 0001 | show video on the overlay plane of kernel patch 0073, for windows without a frame and in full screen; only active with `KWIN_USE_OVERLAYS=1` | **local**, for 6.7.6 | performance |
+| 0002 | use the corner shader and blending only in the parts of a window that need them, not in the whole window | **local**, for 6.7.6 | performance |
 
 ## Mesa (`patches/media-libs/mesa`)
 
-125 patches of the PowerVR performance work plus three local patches, ported from Mesa main `9a2b374656d` (the
+125 patches of the PowerVR performance work plus four local patches, ported from Mesa main `9a2b374656d` (the
 commit both sources are written for) to the release 26.3.2. Without them a full-HD copy on the GPU takes more
 than 100 ms and the desktop is barely usable. The commit message of each patch explains what it does.
 
@@ -72,6 +73,7 @@ than 100 ms and the desktop is barely usable. The commit message of each patch e
 | 0126 | keep the numbers of the NIR intrinsics stable, see the trap below | **local** | **yes** |
 | 0127 | adapt the series to code that is new in Mesa 26.3, see "Silent conflicts" | **local** | **yes**, KWin crashes without it |
 | 0128 | honour the plane offset of imported dma-bufs; NV12 from the video decoder had wrong colours whenever the GPU drew it | **local** | **yes** for hardware video |
+| 0129 | leave tiles without geometry alone when a render loads and stores the same image; `PVR_PROCESS_EMPTY_TILES=1` restores the old behaviour | **local** | performance, about half of the GPU time of KWin |
 
 AYJ = <https://github.com/ayiejosh/a733-powervr-fex>, `mesa/open-driver-series`, commit `fd50d1520d11`, MIT
 license, written for the BXM-4-64 of the Allwinner A733. OPV-M = directory `mesa/patches-git9a2b374` of OPV

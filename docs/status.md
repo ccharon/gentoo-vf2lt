@@ -8,7 +8,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Kernel | gentoo-kernel 7.3.11 + 73 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
-| Mesa | 26.3.2 + 128 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
+| Mesa | 26.3.2 + 129 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
@@ -38,6 +38,16 @@ JH7110 drivers. The vendor U-Boot was built from the vendor source for QEMU with
 | 26.3.2 + 127 patches | 121 to 124 |
 
 Copying memory with the CPU reaches about 496 MB/s.
+
+KWin 6.7.6 at 1920x1080 and 60 Hz, before and after Mesa patch 0129 and KWin patch 0002:
+
+| Action | pictures/s before | after | GPU time per picture before | after |
+|---|---|---|---|---|
+| move a window | 31.7 | 57.7 | 29.9 ms | 14.6 ms |
+| move a window without a frame | 45 | 59.5 | 20.8 ms | 9.8 ms |
+| resize a window | 25 | 30.4 | 31.3 ms | 15.5 ms |
+| scroll in a terminal | 39 | 47.7 | 22.1 ms | 6.9 ms |
+| one blinking letter | - | - | 11.8 ms | 0.5 ms |
 
 ## Video
 
@@ -87,6 +97,8 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-28: Faster desktop: Mesa patch 0129 and KWin patch 0002, numbers in GPU speed. Checked with a pixel test
+  (scissor, depth, clears, several renders per job, 4x MSAA) and by comparing pictures with and without patch 0129.
 - 2026-12-28: Hardware video: decoder driver and firmware, overlay plane (kernel patches 0062 to 0073, KWin patch 0001).
   Mesa patch 0128 fixes wrong colours of decoded video, checked with known colour patches: all within 1/255.
 - 2026-12-28: Kernel patches 0059 and 0060 remove misleading HDMI, I2C and RTC errors from the boot log.
