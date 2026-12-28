@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:27:39 +0100
+Subject: [PATCH] pvr: skip untouched tiles of a render that loads and stores
+ the same image
+
+A render with VK_ATTACHMENT_LOAD_OP_LOAD ran the background object and the
+end of tile program on every tile, so it read and wrote the whole image,
+however small the change. KWin draws only the damaged part of the screen
+this way: a blinking letter cost 11.8 ms of GPU time at 1920x1080.
+
+Tiles without geometry keep their contents in memory, so leave them alone
+if all attachments the background object initializes are loaded, nothing is
+resolved and partial renders store to the attachments themselves.
+
+PVR_PROCESS_EMPTY_TILES=1 restores the old behaviour.
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 48 +++++++++++++++++++-
+ 1 file changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index d8f177f8ec2..0cddc5fc7b5 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -68,6 +68,7 @@
+ #include "pdsc/pdsc_isa_pack.h"
+ #include "pdsc/pdsc_precomp_programs.h"
+ #include "util/bitscan.h"
++#include "util/u_debug.h"
+ #include "util/bitset.h"
+ #include "util/compiler.h"
+ #include "util/list.h"
+@@ -1780,6 +1781,43 @@ pvr_render_needs_fbc_load(const struct pvr_cmd_buffer *cmd_buffer,
+    return false;
+ }
+ 
++/* Whether the background object does nothing on a tile without geometry: it
++ * loads single sampled attachments that the end of tile program stores back to
++ * the same place. Such tiles can be skipped, which makes a small update of a
++ * large attachment (a compositor redrawing the damaged part of the screen) cost
++ * no more than the tiles it touches.
++ */
++static bool
++pvr_render_only_loads_what_it_stores(
++   const struct pvr_render_pass_info *info,
++   const struct pvr_renderpass_hwsetup_render *hw_render,
++   uint32_t init_mask)
++{
++   if (debug_get_bool_option("PVR_PROCESS_EMPTY_TILES", false))
++      return false;
++
++   if (hw_render->sample_count > 1)
++      return false;
++
++   /* A partial render goes to the scratch buffer. A tile that is empty in one
++    * phase and not in a later one would load what nobody stored there.
++    */
++   if (hw_render->requires_frag_pr)
++      return false;
++
++   u_foreach_bit (i, init_mask) {
++      if (hw_render->color_init[i].op != VK_ATTACHMENT_LOAD_OP_LOAD)
++         return false;
++   }
++
++   for (uint32_t i = 0; i < hw_render->eot_surface_count; i++) {
++      if (hw_render->eot_surfaces[i].need_resolve)
++         return false;
++   }
++
++   return true;
++}
++
+ /* The render init entries the background object initializes: DONT_CARE ones
+  * (see pvr_surface_setup_render_init()) only when the force-load variant
+  * loads them.
+@@ -2031,6 +2069,10 @@ static VkResult pvr_sub_cmd_gfx_job_init(const struct pvr_device_info *dev_info,
+       }
+    }
+ 
++   /* The load after the barrier reads every tile from the scratch buffer. */
++   if (sub_cmd->barrier_store)
++      job->process_empty_tiles = true;
++
+    if (!hw_render->requires_frag_pr) {
+       memcpy(job->pr_pbe_reg_words,
+              job->pbe_reg_words,
+@@ -4013,7 +4055,11 @@ pvr_perform_start_of_render_clears(struct pvr_cmd_buffer *cmd_buffer,
+    /* If we're not using index list for all clears/loads then we need to run
+     * the background object on empty tiles.
+     */
+-   info->process_empty_tiles = (index_list_clear_mask & init_mask) != init_mask;
++   info->process_empty_tiles =
++      (index_list_clear_mask & init_mask) != init_mask &&
++      !pvr_render_only_loads_what_it_stores(info,
++                                            hw_render,
++                                            init_mask & ~index_list_clear_mask);
+ 
+    if (hw_render->ds_attach_idx != VK_ATTACHMENT_UNUSED) {
+       uint32_t ds_index_list = 0;
