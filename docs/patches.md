@@ -74,6 +74,12 @@ than 100 ms and the desktop is barely usable. The commit message of each patch e
 | 0127 | adapt the series to code that is new in Mesa 26.3, see "Silent conflicts" | **local** | **yes**, KWin crashes without it |
 | 0128 | honour the plane offset of imported dma-bufs; NV12 from the video decoder had wrong colours whenever the GPU drew it | **local** | **yes** for hardware video |
 | 0129 | leave tiles without geometry alone when a render loads and stores the same image; `PVR_PROCESS_EMPTY_TILES=1` restores the old behaviour | **local** | performance, about half of the GPU time of KWin |
+| 0130 | keep instruction groups within the four instruction cache words the GPU decodes at once; longer ones lost their results depending on the address | **local** | **yes** with 0131 |
+| 0131 | blending and packing of 8-bit colours in one instruction (F16SOP), encoding below; `PCO_DEBUG=no_f16sop` restores the old behaviour | **local** | performance, a blended layer takes 2.1 instead of 9.9 ms |
+| 0132 | buffer views of up to 64 Mi instead of 65536 texels, so that uploads from pixel buffer objects are done by the GPU | **local** | performance, 1920x1080 from a buffer takes 9 instead of 180 ms |
+| 0133 | texture uploads load a word of every cache line of a 1 KiB block before copying it | **local** | performance, the copy takes 18 % less time |
+| 0134 | `textureSize()`, levels and layer limit of linear images: the texture state has another layout for them, the size came out halved | **local** | **yes**, Firefox showed hardware decoded video in the upper left quarter only |
+| 0135 | `texelFetch()` from combined image/samplers uses the point sampler; it returned the average of four texels with linear filtering | **local** | **yes**, wrong pictures |
 
 AYJ = <https://github.com/ayiejosh/a733-powervr-fex>, `mesa/open-driver-series`, commit `fd50d1520d11`, MIT
 license, written for the BXM-4-64 of the Allwinner A733. OPV-M = directory `mesa/patches-git9a2b374` of OPV
@@ -126,7 +132,7 @@ Gentoo builds the tools `mesa_clc` and `vtn_bindgen2` as a separate package. `vt
 alphabetical order of the names in `nir_intrinsics.py`. A patch that adds an intrinsic in the middle shifts all
 later numbers. An unpatched `mesa_clc` (for example from the binhost) then produces wrong GPU code **without any
 build error**. AYJ 0087 adds `load_desc_checks_pco`; 0126 renames it to `zz_desc_checks_pco`, which sorts last,
-so the unpatched `mesa_clc` stays correct. Check this after every change to `nir_intrinsics.py`:
+so the unpatched `mesa_clc` stays correct. 0131 adds `zz_f16sop_u8mad_pco` for the same reason. Check this after every change to `nir_intrinsics.py`:
 
 ```sh
 # in the patched Mesa tree; ORIG = the unpatched one. Allowed: new names after all others, and the
@@ -135,11 +141,49 @@ for t in "$ORIG" .; do (cd "$t/src/compiler/nir" && python3 nir_intrinsics_h.py 
 diff /tmp/*.h
 ```
 
+### Encoding of F16SOP
+
+Imagination's public instruction set reference describes this instruction, but not its bits, and Mesa has only a `TODO`.
+Two complete encodings are in <https://github.com/joakimeriksson/sbc-emu> (`F16SOP_CONFIGS`, recorded from Imagination's
+driver). The rest was found by running about 640 variations of them on the board with known inputs and fitting the
+results; none of them made the GPU hang. The instruction has 14 bytes. In the MAD mode each channel c = 0 to 3 is
+`a * e + v`.
+
+A source is selected by 5 bits, the fifth one (0x10) is stored apart:
+
+| Value | Source | Value | Source |
+|---|---|---|---|
+| 00, 01 | S0, F16 low, high | 0a, 0b | S1, F16 low, high |
+| 02 | S1, F32 | 0c, 0d | S4, F16 low, high |
+| 03, 04 | S2, F16 low, high | 10, 11 | S5, F16 low, high |
+| 05, 06 | S3, F16 low, high | 12, 13, 14 | S0, S2, S3, F32 |
+| 07, 08 | S4, S5, F32 | 18 to 1b | S0, U8 byte 0 to 3 |
+| 09 | zero | | |
+
+| Byte | Low nibble | High nibble |
+|---|---|---|
+| 0 | 0x94, the opcode | |
+| 1, 2 | e of channel 0, 1 | e of channel 2, 3 |
+| 3 | e: 1 - x | v: floor |
+| 4 | 7: two F16 pairs in w0, w1; 6: U8 in w0, S0 is copied to w1. Bit 3: v 0x10 of channel 1 | v: clamp |
+| 5 | clamp the result | bits 4, 5: clamp e of channel 0, 2. Bit 6: set. Bit 7: v 0x10 of channel 3 |
+| 6, 7 | a of channel 0, 1 | a of channel 2, 3 |
+| 8 | e: negate | bits 4, 5: v 0x10 of channel 0, 2. Bits 6, 7: clamp e of channel 1, 3 |
+| 9 | a: absolute | e: absolute |
+| 10 | a: 0x10 | e: 0x10 |
+| 11, 12 | v of channel 0, 1 | v of channel 2, 3 |
+| 13 | v: absolute | v: negate |
+
+The flag nibbles have one bit for each channel, in the order 0, 2, 1, 3 from the lowest bit. The modes with two products
+for each channel (sum of products) are not decoded.
+
 ### Switches for finding a fault
 
 Environment variables that turn single features off, for one program or in `sddm.conf`/`vf2lt-lxqt`:
 `PVR_NO_RT_RING` (0120), `PVR_NO_PIPELINE_CACHE` (0121), `PVR_NO_SHARED_MEM_MAPPING` (0123),
-`PVR_NO_WSI_DISPLAY_ALLOC` (0114), `PVR_NO_SCANOUT_ALLOC` (0115), `PVR_NO_ALT_FS_UNCHECKED` (0118).
+`PVR_NO_WSI_DISPLAY_ALLOC` (0114), `PVR_NO_SCANOUT_ALLOC` (0115), `PVR_NO_ALT_FS_UNCHECKED` (0118),
+`PCO_DEBUG=no_f16sop` (0131; compiled shaders are cached, so also set `MESA_SHADER_CACHE_DISABLE=1` and
+`PVR_NO_PIPELINE_CACHE=1`).
 The `*_TRACE`, `*_TIMING` and `PVR_SUBMIT_MIX` variables only print.
 
 Board hangs and silent resets: OPV saw some with this patch set. No kernel message, also when idle; the author

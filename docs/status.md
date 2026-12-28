@@ -8,7 +8,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Kernel | gentoo-kernel 7.3.11 + 73 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
-| Mesa | 26.3.2 + 129 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
+| Mesa | 26.3.2 + 135 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
@@ -48,6 +48,16 @@ KWin 6.7.6 at 1920x1080 and 60 Hz, before and after Mesa patch 0129 and KWin pat
 | resize a window | 25 | 30.4 | 31.3 ms | 15.5 ms |
 | scroll in a terminal | 39 | 47.7 | 22.1 ms | 6.9 ms |
 | one blinking letter | - | - | 11.8 ms | 0.5 ms |
+
+GPU time of drawing 1920x1080 RGBA8, before and after Mesa patch 0131:
+
+| Drawing | before | after |
+|---|---|---|
+| one colour, opaque | 4.13 ms | 2.71 ms |
+| texture, opaque | 5.56 ms | 4.43 ms |
+| each blended layer, one colour | 9.87 ms | 2.05 ms |
+| each blended layer, texture | 11.26 ms | 3.14 ms |
+| each blended layer, texture with opacity | 11.61 ms | 4.24 ms |
 
 ## Video
 
@@ -97,6 +107,16 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: Mesa patches 0134 and 0135, wrong size and texels of textures. Firefox shows hardware decoded video in full
+  size again; checked by reading back what its compositor draws for a test video with 16 fields. Known: up to 720p
+  Firefox takes the colours of hardware decoded BT.709 video for BT.601, fields were up to 16 of 255 off.
+  Open: four short GPU resets (page fault in a geometry job, "context reset" in dmesg) on 2026-12-28 while Firefox was
+  probably in use; not reproduced yet with web video, moving windows or the test programs.
+- 2026-12-28: Faster texture uploads, Mesa patches 0132 and 0133: 1920x1080 RGBA8 from a buffer object 8.5 instead of
+  180 ms, from memory 18.3 instead of 21.4 ms. Contents compared after 400 random uploads from memory, 40 through buffers
+  and for buffer textures of up to 67108864 texels.
+- 2026-12-28: Blending 3 to 5 times faster: Mesa patches 0130 and 0131. All combinations of 13 source and 12 destination
+  factors, 3 equations, 4 formats and 3 shaders compared with the CPU: at most one step of 255 off.
 - 2026-12-28: Faster desktop: Mesa patch 0129 and KWin patch 0002, numbers in GPU speed. Checked with a pixel test
   (scissor, depth, clears, several renders per job, 4x MSAA) and by comparing pictures with and without patch 0129.
 - 2026-12-28: Hardware video: decoder driver and firmware, overlay plane (kernel patches 0062 to 0073, KWin patch 0001).
