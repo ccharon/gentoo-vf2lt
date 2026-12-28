@@ -1,0 +1,90 @@
+Subject: [PATCH] compositor: Use overlay planes without color pipelines for video
+
+With KWIN_USE_OVERLAYS=1, video never reached the overlay plane of the
+DC8200 (JH7110), for two reasons:
+
+- The step from BT.1886 to gamma 2.2 needs a color pipeline, which the
+  display driver doesn't have. Skip it for YUV buffers if it changes no
+  value by more than 4%.
+- With a full screen video on black, KWin leaves out the scene and puts
+  the video on the primary plane, which can't show YUV. Keep the scene
+  below the video in this case.
+
+--- a/src/compositor.cpp
++++ b/src/compositor.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include "core/backendoutput.h"
+ #include "core/brightnessdevice.h"
++#include "core/colorpipeline.h"
+ #include "core/drmdevice.h"
+ #include "core/graphicsbufferview.h"
+ #include "core/outputbackend.h"
+@@ -49,6 +50,9 @@
+ #endif
+ 
+ #include <QQuickWindow>
++#include <algorithm>
++#include <array>
++#include <cmath>
+ #include <optional>
+ #include <ranges>
+ 
+@@ -354,6 +358,25 @@
+     return backendOutput->transform().map(scaledItemRect.translated(backendOutput->deviceOffset() - scaledOutputPos), backendOutput->pixelSize());
+ }
+ 
++/**
++ * Video is usually described with the BT.1886 transfer function, while blending
++ * happens with gamma 2.2. Without color pipeline support in the display driver,
++ * that small difference would always prevent the use of an overlay plane.
++ * Returns true if the pipeline changes no RGB value by more than 4%.
++ */
++static bool isNearlyIdentity(const ColorPipeline &pipeline)
++{
++    constexpr float maxError = 0.04;
++    constexpr std::array<float, 6> steps{0, 0.1, 0.25, 0.5, 0.75, 1};
++    const auto unchanged = [&pipeline](const QVector3D &in) {
++        const QVector3D diff = pipeline.evaluate(in) - in;
++        return std::abs(diff.x()) <= maxError && std::abs(diff.y()) <= maxError && std::abs(diff.z()) <= maxError;
++    };
++    return std::ranges::all_of(steps, [&unchanged](float v) {
++        return unchanged(QVector3D(v, v, v)) && unchanged(QVector3D(v, 0, 0)) && unchanged(QVector3D(0, v, 0)) && unchanged(QVector3D(0, 0, v));
++    });
++}
++
+ static bool prepareDirectScanout(RenderView *view, LogicalOutput *logicalOutput, BackendOutput *backendOutput, const std::shared_ptr<OutputFrame> &frame)
+ {
+     if (!view->isVisible()) {
+@@ -378,7 +401,11 @@
+     layer->setSourceRect(candidate->bufferSourceBox());
+     layer->setBufferTransform(candidate->bufferTransform());
+     layer->setOffloadTransform(candidate->bufferTransform().combine(backendOutput->transform().inverted()));
+-    layer->setColor(candidate->colorDescription(), candidate->renderingIntent(), ColorPipeline::create(candidate->colorDescription(), backendOutput->layerBlendingColor(), candidate->renderingIntent()));
++    ColorPipeline colorPipeline = ColorPipeline::create(candidate->colorDescription(), backendOutput->layerBlendingColor(), candidate->renderingIntent());
++    if (candidate->colorDescription()->yuvCoefficients() != YUVMatrixCoefficients::Identity && isNearlyIdentity(colorPipeline)) {
++        colorPipeline = ColorPipeline{};
++    }
++    layer->setColor(candidate->colorDescription(), candidate->renderingIntent(), colorPipeline);
+     if (!layer->earlyScanoutChecks()) {
+         return false;
+     }
+@@ -750,7 +777,17 @@
+     std::ranges::sort(allowedOutputLayers, [](OutputLayer *left, OutputLayer *right) {
+         return left->maxZpos() > right->maxZpos();
+     });
+-    const QList<Item *> layerCandidates = scene->layerCandidates(allowedOutputLayers.size());
++    QList<Item *> layerCandidates = scene->layerCandidates(allowedOutputLayers.size());
++    if (overlaysAllowed && layerCandidates.size() < allowedOutputLayers.size() && !layerCandidates.contains(scene->containerItem())) {
++        // Without the scene, the lowest item ends up on the primary plane. If that plane
++        // can't show its format (often the case with YUV), keep the scene below the item.
++        const auto surfaceItem = qobject_cast<SurfaceItem *>(layerCandidates.back());
++        const auto attrs = surfaceItem && surfaceItem->buffer() ? surfaceItem->buffer()->dmabufAttributes() : nullptr;
++        const auto primary = findLayer(allowedOutputLayers, OutputLayerType::Primary);
++        if (attrs && primary && !primary->supportedDrmFormats().containsFormat(attrs->format, attrs->modifier)) {
++            layerCandidates.push_back(scene->containerItem());
++        }
++    }
+     auto idealLayerAssignments = assignLayers(primaryView, layerCandidates, allowedOutputLayers);
+ 
+     // fallback 1
