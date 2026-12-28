@@ -1,0 +1,763 @@
+From 519ce0c42e8b03f4c00e04ebde40d7ddb29c6e22 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:52:43 +0100
+Subject: [PATCH] pco: blend and pack 8-bit UNORM pixel outputs with F16SOP
+
+Most of a simple blend shader was conversion: unpacking the pixel output
+and packing the result took one issue for each channel, 8 of 14 clocks,
+the MADs and clamps most of the rest.
+
+F16SOP.U8MAD does a * e + v for four channels at once and converts U8 and
+F32 sources and the U8 result on the way. Match dst * factor + src in
+front of the pack and make all of it a single instruction group. Colours
+that are not blended use it for the pack alone. Products without a channel
+of the destination stay in F32, the shader may need the precision.
+
+The public instruction set reference describes the op, but not the
+encoding. It was found by running variations of the two encodings that
+Imagination's compiler emits, as recorded in F16SOP_CONFIGS of
+https://github.com/joakimeriksson/sbc-emu, and comparing the results.
+
+GPU time at 1920x1080 on a BXE-4-32:
+
+                           before      after
+  blended layer, colour    9.87 ms    2.06 ms
+  blended layer, texture  11.26 ms    3.14 ms
+  opaque texture           5.56 ms    4.50 ms
+
+2808 combinations of blend factors, equations, formats and shaders are
+within 0.69/255 of the exact result (0.5 is the best possible).
+
+PCO_DEBUG=no_f16sop restores the old behaviour.
+---
+ src/compiler/nir/nir_intrinsics.py     |   6 +
+ src/imagination/pco/pco_binary.c       |  59 +++++
+ src/imagination/pco/pco_debug.c        |   3 +
+ src/imagination/pco/pco_group_instrs.c |   5 +
+ src/imagination/pco/pco_internal.h     |  42 ++++
+ src/imagination/pco/pco_isa.py         |  55 ++++-
+ src/imagination/pco/pco_map.h.py       |   6 +
+ src/imagination/pco/pco_map.py         |  23 ++
+ src/imagination/pco/pco_nir.c          |   3 +
+ src/imagination/pco/pco_nir_pvfio.c    | 287 +++++++++++++++++++++++++
+ src/imagination/pco/pco_ops.py         |   4 +
+ src/imagination/pco/pco_trans_nir.c    |  50 +++++
+ 12 files changed, 542 insertions(+), 1 deletion(-)
+
+diff --git a/src/compiler/nir/nir_intrinsics.py b/src/compiler/nir/nir_intrinsics.py
+index 52f90c701fe..675d44780c5 100644
+--- a/src/compiler/nir/nir_intrinsics.py
++++ b/src/compiler/nir/nir_intrinsics.py
+@@ -3274,6 +3274,12 @@ index("bool", "scale")
+ index("bool", "roundzero")
+ intrinsic("pack_pco", src_comp=[0], dest_comp=1, flags=[CAN_ELIMINATE, CAN_REORDER], indices=[FORMAT], bit_sizes=[32])
+ intrinsic("unpack_pco", src_comp=[1], dest_comp=0, flags=[CAN_ELIMINATE, CAN_REORDER], indices=[FORMAT], bit_sizes=[32])
++# four channels of a * e + v from six scalars to unorm u8888, see union pco_sop_ch
++# zz_: keeps the numbers of the other intrinsics, like zz_desc_checks_pco
++for ch in range(4):
++    index("unsigned", f"sop_ch{ch}")
++intrinsic("zz_f16sop_u8mad_pco", src_comp=[1] * 6, dest_comp=1, flags=[CAN_ELIMINATE, CAN_REORDER],
++          indices=[SOP_CH0, SOP_CH1, SOP_CH2, SOP_CH3], bit_sizes=[32])
+ intrinsic("pck_prog_pco", src_comp=[0, 1], dest_comp=0, flags=[CAN_ELIMINATE, CAN_REORDER], indices=[SCALE, ROUNDZERO], bit_sizes=[32])
+ 
+ # uvsw_write_pco(offset/address, data)
+diff --git a/src/imagination/pco/pco_binary.c b/src/imagination/pco/pco_binary.c
+index 6283a163170..ea247879348 100644
+--- a/src/imagination/pco/pco_binary.c
++++ b/src/imagination/pco/pco_binary.c
+@@ -54,6 +54,62 @@ static inline unsigned pco_encode_align(struct util_dynarray *buf,
+    return bytes_encoded;
+ }
+ 
++/**
++ * \brief Fills in the operands of an F16SOP op.
++ *
++ * Bytes 1 and 2 select e, 6 and 7 a, 11 and 12 v. The first byte of a pair
++ * has channels 0 (low nibble) and 2, the second one 1 and 3. The flags are
++ * nibbles with one bit for each of the channels 0, 2, 1, 3 where possible.
++ *
++ * The public instruction set reference describes the op but not its encoding.
++ * This was found by running variations of the encodings that Imagination's
++ * compiler emits (F16SOP_CONFIGS in github.com/joakimeriksson/sbc-emu) and
++ * comparing the results.
++ *
++ * \param[in,out] bytes The 14 bytes of the op.
++ * \param[in] instr The instruction.
++ */
++void pco_f16sop_encode(uint8_t *bytes, const pco_instr *instr)
++{
++   static const uint8_t flag_bit[4] = { 0, 2, 1, 3 };
++   /* { byte, bit } for the flags that do not follow the pattern. */
++   static const uint8_t v_ext[4][2] = { { 8, 4 }, { 4, 3 }, { 8, 5 }, { 5, 7 } };
++   static const uint8_t e_sat[4][2] = { { 5, 4 }, { 8, 6 }, { 5, 5 }, { 8, 7 } };
++
++   const union pco_sop_ch ch[4] = {
++      { .u = pco_instr_get_sop_ch0(instr) },
++      { .u = pco_instr_get_sop_ch1(instr) },
++      { .u = pco_instr_get_sop_ch2(instr) },
++      { .u = pco_instr_get_sop_ch3(instr) },
++   };
++
++   bytes[4] |= 0x6; /* MAD with U8 results in w0. */
++   bytes[5] |= 0x4f; /* MAD, clamp the results. */
++
++   for (unsigned c = 0; c < ARRAY_SIZE(ch); ++c) {
++      unsigned pair = c & 1;
++      unsigned shift = c & 2 ? 4 : 0;
++      unsigned lo = 1u << flag_bit[c];
++      unsigned hi = lo << 4;
++
++      bytes[1 + pair] |= (ch[c].e & 0xf) << shift;
++      bytes[6 + pair] |= (ch[c].a & 0xf) << shift;
++      bytes[11 + pair] |= (ch[c].v & 0xf) << shift;
++
++      bytes[3] |= (ch[c].e_oneminus ? lo : 0) | (ch[c].v_flr ? hi : 0);
++      bytes[4] |= ch[c].v_sat ? hi : 0;
++      bytes[8] |= ch[c].e_neg ? lo : 0;
++      bytes[9] |= (ch[c].a_abs ? lo : 0) | (ch[c].e_abs ? hi : 0);
++      bytes[10] |= (ch[c].a & 0x10 ? lo : 0) | (ch[c].e & 0x10 ? hi : 0);
++      bytes[13] |= (ch[c].v_abs ? lo : 0) | (ch[c].v_neg ? hi : 0);
++
++      if (ch[c].v & 0x10)
++         bytes[v_ext[c][0]] |= 1u << v_ext[c][1];
++      if (ch[c].e_sat)
++         bytes[e_sat[c][0]] |= 1u << e_sat[c][1];
++   }
++}
++
+ /**
+  * \brief Encodes a PCO instruction group into binary.
+  *
+@@ -74,6 +130,9 @@ static unsigned pco_encode_igrp(struct util_dynarray *buf, pco_igrp *igrp)
+    pco_foreach_phase_in_igrp_rev (igrp, p) {
+       ptr = util_dynarray_grow(buf, uint8_t, igrp->enc.len.instrs[p]);
+       bytes_encoded += pco_instr_map_encode(ptr, igrp, p);
++
++      if (pco_op_is_f16sop(igrp->instrs[p]->op))
++         pco_f16sop_encode(ptr, igrp->instrs[p]);
+    }
+ 
+    /* I/O. */
+diff --git a/src/imagination/pco/pco_debug.c b/src/imagination/pco/pco_debug.c
+index e36cd08baf1..b234036ef29 100644
+--- a/src/imagination/pco/pco_debug.c
++++ b/src/imagination/pco/pco_debug.c
+@@ -45,6 +45,9 @@ static const struct debug_named_value pco_debug_options[] = {
+    { "no_dual_issue",
+      PCO_DEBUG_NO_DUAL_ISSUE,
+      "Don't co-issue independent ALU ops in phases 0 and 1." },
++   { "no_f16sop",
++     PCO_DEBUG_NO_F16SOP,
++     "Don't blend and pack 8-bit UNORM pixel outputs with F16SOP." },
+    DEBUG_NAMED_VALUE_END,
+ };
+ 
+diff --git a/src/imagination/pco/pco_group_instrs.c b/src/imagination/pco/pco_group_instrs.c
+index cead73d7aea..9631aa06758 100644
+--- a/src/imagination/pco/pco_group_instrs.c
++++ b/src/imagination/pco/pco_group_instrs.c
+@@ -258,6 +258,11 @@ static bool is_plain_alu_op(pco_instr *instr)
+    case PCO_OP_FEXP:
+    case PCO_OP_FRED:
+    case PCO_OP_FSINC:
++   case PCO_OP_F16SOP_U8MAD2:
++   case PCO_OP_F16SOP_U8MAD3:
++   case PCO_OP_F16SOP_U8MAD4:
++   case PCO_OP_F16SOP_U8MAD5:
++   case PCO_OP_F16SOP_U8MAD6:
+    case PCO_OP_PCK:
+    case PCO_OP_UNPCK:
+    case PCO_OP_IMADD32:
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 7e6b6df6e3d..da96f585201 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -71,6 +71,7 @@ enum pco_debug {
+    PCO_DEBUG_RA_SKIP_OPT = BITFIELD64_BIT(7),
+    PCO_DEBUG_NO_DMA_CACHE = BITFIELD64_BIT(8),
+    PCO_DEBUG_NO_DUAL_ISSUE = BITFIELD64_BIT(9),
++   PCO_DEBUG_NO_F16SOP = BITFIELD64_BIT(10),
+ };
+ 
+ extern uint64_t pco_debug;
+@@ -155,6 +156,45 @@ typedef struct _pco_phi_src {
+    pco_ref ref; /** Source reference. */
+ } pco_phi_src;
+ 
++/** Operand selectors of F16SOP. */
++enum pco_sop_sel {
++   PCO_SOP_SEL_F32_S1 = 0x02,
++   PCO_SOP_SEL_F32_S4 = 0x07,
++   PCO_SOP_SEL_F32_S5 = 0x08,
++   PCO_SOP_SEL_ZERO = 0x09,
++   PCO_SOP_SEL_F32_S0 = 0x12,
++   PCO_SOP_SEL_F32_S2 = 0x13,
++   PCO_SOP_SEL_F32_S3 = 0x14,
++   PCO_SOP_SEL_U8_S0 = 0x18, /* + byte */
++};
++
++/** One channel of F16SOP: a * e + v, as in the sop_ch<n> op mods. */
++union pco_sop_ch {
++   struct {
++      unsigned a : 5;
++      unsigned e : 5;
++      unsigned v : 5;
++      unsigned a_abs : 1;
++      unsigned e_abs : 1;
++      unsigned e_sat : 1;
++      unsigned e_neg : 1;
++      unsigned e_oneminus : 1; /* After sat. */
++      unsigned v_abs : 1;
++      unsigned v_sat : 1;
++      unsigned v_neg : 1; /* After sat. */
++      unsigned v_flr : 1;
++      unsigned : 8;
++   };
++   uint32_t u;
++};
++static_assert(sizeof(union pco_sop_ch) == 4, "packed as an op mod");
++
++/** Whether an op is one of the F16SOP variants. */
++static inline bool pco_op_is_f16sop(enum pco_op op)
++{
++   return op >= PCO_OP_F16SOP_U8MAD2 && op <= PCO_OP_F16SOP_U8MAD6;
++}
++
+ /** PCO instruction group. */
+ typedef struct _pco_igrp {
+    struct list_head link; /** Node in pco_block::instrs. */
+@@ -1844,6 +1884,8 @@ bool pco_nir_lower_variables(nir_shader *shader, bool inputs, bool outputs);
+ bool pco_nir_lower_vk(nir_shader *shader, pco_data *data);
+ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs);
+ bool pco_nir_fold_pack_consts(nir_shader *shader);
++bool pco_nir_pack_f16sop(nir_shader *shader);
++void pco_f16sop_encode(uint8_t *bytes, const pco_instr *instr);
+ bool pco_nir_point_size(nir_shader *shader);
+ bool pco_nir_point_size_xfb(nir_shader *shader);
+ bool pco_nir_prop_access(nir_shader *shader);
+diff --git a/src/imagination/pco/pco_isa.py b/src/imagination/pco/pco_isa.py
+index d8e90778e64..b2e76f23f7f 100644
+--- a/src/imagination/pco/pco_isa.py
++++ b/src/imagination/pco/pco_isa.py
+@@ -1135,6 +1135,21 @@ pieces=[
+ 
+    ('pck_format', (1, '4:0')),
+ 
++   ## F16SOP
++   ('sop_b1', (1, '7:0')),
++   ('sop_b2', (2, '7:0')),
++   ('sop_b3', (3, '7:0')),
++   ('sop_b4', (4, '7:0')),
++   ('sop_b5', (5, '7:0')),
++   ('sop_b6', (6, '7:0')),
++   ('sop_b7', (7, '7:0')),
++   ('sop_b8', (8, '7:0')),
++   ('sop_b9', (9, '7:0')),
++   ('sop_b10', (10, '7:0')),
++   ('sop_b11', (11, '7:0')),
++   ('sop_b12', (12, '7:0')),
++   ('sop_b13', (13, '7:0')),
++
+    # int8_16
+    ('int8_16_op', (0, '3:2')),
+    ('s_i816', (0, '1')),
+@@ -1239,6 +1254,21 @@ fields=[
+ 
+    ('pck_format', (F_PCK_FORMAT, ['pck_format'])),
+ 
++   ## F16SOP
++   ('sop_b1', (F_UINT8, ['sop_b1'])),
++   ('sop_b2', (F_UINT8, ['sop_b2'])),
++   ('sop_b3', (F_UINT8, ['sop_b3'])),
++   ('sop_b4', (F_UINT8, ['sop_b4'])),
++   ('sop_b5', (F_UINT8, ['sop_b5'])),
++   ('sop_b6', (F_UINT8, ['sop_b6'])),
++   ('sop_b7', (F_UINT8, ['sop_b7'])),
++   ('sop_b8', (F_UINT8, ['sop_b8'])),
++   ('sop_b9', (F_UINT8, ['sop_b9'])),
++   ('sop_b10', (F_UINT8, ['sop_b10'])),
++   ('sop_b11', (F_UINT8, ['sop_b11'])),
++   ('sop_b12', (F_UINT8, ['sop_b12'])),
++   ('sop_b13', (F_UINT8, ['sop_b13'])),
++
+    # int8_16
+    ('int8_16_op', (F_INT8_16_OP, ['int8_16_op'])),
+    ('s_i816', (F_BOOL, ['s_i816'])),
+@@ -1381,7 +1411,30 @@ field_mappings=[
+ ])
+ 
+ # F16SOP
+-# TODO
++# Only the four channel MAD mode with 8-bit UNORM results. The operands are
++# spread over the bytes, see pco_f16sop_encode() which fills them in.
++I_F16SOP_U8MAD = bit_struct(
++name='f16sop_u8mad',
++bit_set=I_MAIN,
++field_mappings=[
++   ('main_op', 'main_op', 'sngl'),
++   ('ext0', 'ext0', 1),
++   ('sngl_op', 'sngl_op', 'f16sop'),
++
++   ('sop_b1', 'sop_b1', 0),
++   ('sop_b2', 'sop_b2', 0),
++   ('sop_b3', 'sop_b3', 0),
++   ('sop_b4', 'sop_b4', 0),
++   ('sop_b5', 'sop_b5', 0),
++   ('sop_b6', 'sop_b6', 0),
++   ('sop_b7', 'sop_b7', 0),
++   ('sop_b8', 'sop_b8', 0),
++   ('sop_b9', 'sop_b9', 0),
++   ('sop_b10', 'sop_b10', 0),
++   ('sop_b11', 'sop_b11', 0),
++   ('sop_b12', 'sop_b12', 0),
++   ('sop_b13', 'sop_b13', 0),
++])
+ 
+ # GCMP
+ I_GCMP = bit_struct(
+diff --git a/src/imagination/pco/pco_map.h.py b/src/imagination/pco/pco_map.h.py
+index 818ac4b8792..d9d35d1d59c 100644
+--- a/src/imagination/pco/pco_map.h.py
++++ b/src/imagination/pco/pco_map.h.py
+@@ -204,6 +204,12 @@ enum pco_src_variant pco_igrp_src_variant(const pco_igrp *igrp,
+ static inline
+ enum pco_iss_variant pco_igrp_iss_variant(const pco_igrp *igrp)
+ {
++   /* F16SOP routes its results itself, its groups have no iss byte. */
++   if (igrp->hdr.alutype == PCO_ALUTYPE_MAIN &&
++       igrp->instrs[PCO_OP_PHASE_0] &&
++       pco_op_is_f16sop(igrp->instrs[PCO_OP_PHASE_0]->op))
++      return PCO_ISS_NONE;
++
+    if (igrp->hdr.alutype == PCO_ALUTYPE_MAIN)
+       return PCO_ISS_ISS;
+ 
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index 9f976d06f4e..867c566b1c0 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -1025,6 +1025,12 @@ encode_map(O_FSINC,
+    op_ref_maps=[('0', ['w0', 'p0'], ['s0'])]
+ )
+ 
++for op in O_F16SOP_U8MAD:
++   encode_map(op,
++      encodings=[(I_F16SOP_U8MAD, [])],
++      op_ref_maps=[('0', ['w0'], [f's{i}' for i in range(op.num_srcs)])]
++   )
++
+ encode_map(O_MBYP,
+    encodings=[
+       (I_SNGL_EXT, [
+@@ -2083,6 +2089,23 @@ group_map(O_FSINC,
+    dests=[('w[0]', ('0', DEST(0)), 'w0')]
+ )
+ 
++for op in O_F16SOP_U8MAD:
++   group_map(op,
++      hdr=(I_IGRP_HDR_MAIN, [
++         ('oporg', 'p0'),
++         ('olchk', OM_OLCHK),
++         ('w1p', False),
++         ('w0p', True),
++         ('cc', OM_EXEC_CND),
++         ('end', OM_END),
++         ('atom', OM_ATOM),
++         ('rpt', OM_RPT)
++      ]),
++      enc_ops=[('0', op)],
++      srcs=[(f's[{i}]', ('0', SRC(i)), f's{i}') for i in range(op.num_srcs)],
++      dests=[('w[0]', ('0', DEST(0)), 'w0')]
++   )
++
+ group_map(O_MBYP,
+    hdr=(I_IGRP_HDR_MAIN, [
+       ('oporg', 'p0'),
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 5584a0340bf..b166ba4c906 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -1481,6 +1481,9 @@ void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+ 
+    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
+       progress = false;
++      if (PVR_HAS_FEATURE(ctx->dev_info, usc_f16sop_u8) &&
++          !PCO_DEBUG(NO_F16SOP))
++         NIR_PASS(progress, nir, pco_nir_pack_f16sop);
+       NIR_PASS(progress, nir, pco_nir_fold_pack_consts);
+       if (progress)
+          NIR_PASS(_, nir, nir_opt_dce);
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index 1e7213a41c8..1e16e33848b 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -1830,3 +1830,290 @@ bool pco_nir_fold_pack_consts(nir_shader *shader)
+                                      nir_metadata_control_flow,
+                                      NULL);
+ }
++
++struct sop_state {
++   nir_def *u8; /* Packed 8-bit UNORM source, always S0. */
++   nir_scalar f32[6];
++   unsigned num_f32;
++};
++
++/* Selectors while collecting: the index of the F32 source, or one of these. */
++#define SOP_TMP_ZERO 0x10
++#define SOP_TMP_U8   0x18
++
++/* Whether s is a channel of packed 8-bit UNORM data. */
++static bool
++sop_match_u8(struct sop_state *state, nir_scalar s, unsigned *sel)
++{
++   if (!nir_scalar_is_intrinsic(s) ||
++       nir_scalar_intrinsic_op(s) != nir_intrinsic_unpack_pco)
++      return false;
++
++   nir_intrinsic_instr *unpack = nir_def_as_intrinsic(s.def);
++   if (!unorm8_format_packs_bytes(nir_intrinsic_format(unpack)))
++      return false;
++
++   if (state->u8 && state->u8 != unpack->src[0].ssa)
++      return false;
++
++   state->u8 = unpack->src[0].ssa;
++   *sel = SOP_TMP_U8 + s.comp;
++   return true;
++}
++
++/* Any scalar can be a source, returns false if there are too many. */
++static bool sop_add_src(struct sop_state *state, nir_scalar s, unsigned *sel)
++{
++   s = nir_scalar_chase_movs(s);
++   if (sop_match_u8(state, s, sel))
++      return true;
++
++   uint32_t bits;
++   if (scalar_const_bits(s, &bits) && !(bits & 0x7fffffff)) {
++      *sel = SOP_TMP_ZERO;
++      return true;
++   }
++
++   for (unsigned u = 0; u < state->num_f32; ++u) {
++      if (nir_scalar_equal(state->f32[u], s)) {
++         *sel = u;
++         return true;
++      }
++   }
++
++   if (state->num_f32 == ARRAY_SIZE(state->f32))
++      return false;
++
++   *sel = state->num_f32;
++   state->f32[state->num_f32++] = s;
++   return true;
++}
++
++static bool sop_peel(nir_scalar *s, nir_op op)
++{
++   *s = nir_scalar_chase_movs(*s);
++   if (!nir_scalar_is_alu(*s) || nir_scalar_alu_op(*s) != op)
++      return false;
++
++   *s = nir_scalar_chase_movs(nir_scalar_chase_alu_src(*s, 0));
++   return true;
++}
++
++/* v can be anything: the result is clamped to [0, 1], and as a * e is within
++ * [-1, 1], converting v to F16 changes it by a fraction of a step only.
++ */
++static bool
++sop_match_v(struct sop_state *state, nir_scalar s, union pco_sop_ch *ch)
++{
++   ch->v_neg = sop_peel(&s, nir_op_fneg);
++   ch->v_sat = sop_peel(&s, nir_op_fsat);
++
++   unsigned sel;
++   if (!sop_add_src(state, s, &sel))
++      return false;
++
++   ch->v = sel;
++   return true;
++}
++
++/* e has to be within [-1, 1]. */
++static bool
++sop_match_e(struct sop_state *state, nir_scalar s, union pco_sop_ch *ch)
++{
++   s = nir_scalar_chase_movs(s);
++
++   if (nir_scalar_is_alu(s) && nir_scalar_alu_op(s) == nir_op_fadd) {
++      for (unsigned u = 0; u < 2; ++u) {
++         nir_scalar one = nir_scalar_chase_alu_src(s, u);
++         nir_scalar x = nir_scalar_chase_alu_src(s, 1 - u);
++         uint32_t bits;
++         if (scalar_const_bits(one, &bits) && uif(bits) == 1.0f &&
++             sop_peel(&x, nir_op_fneg)) {
++            ch->e_oneminus = true;
++            s = x;
++            break;
++         }
++      }
++   }
++
++   if (!ch->e_oneminus)
++      ch->e_neg = sop_peel(&s, nir_op_fneg);
++   ch->e_sat = sop_peel(&s, nir_op_fsat);
++
++   unsigned sel;
++   uint32_t bits;
++   if (!ch->e_sat && !sop_match_u8(state, s, &sel) &&
++       !(scalar_const_bits(s, &bits) && fabsf(uif(bits)) <= 1.0f))
++      return false;
++
++   /* 1 - x of a negative constant. */
++   if (ch->e_oneminus && !ch->e_sat && scalar_const_bits(s, &bits) &&
++       uif(bits) < 0.0f)
++      return false;
++
++   if (!sop_add_src(state, s, &sel))
++      return false;
++
++   ch->e = sel;
++   return true;
++}
++
++/* Matches a * e + v with a channel of the destination as a. Other products
++ * stay in F32, as the shader may depend on the precision.
++ */
++static bool
++sop_match_mad(struct sop_state *state, nir_scalar s, union pco_sop_ch *ch)
++{
++   if (!nir_scalar_is_alu(s))
++      return false;
++
++   nir_scalar x, y, v = { 0 };
++   switch (nir_scalar_alu_op(s)) {
++   case nir_op_ffma:
++      x = nir_scalar_chase_alu_src(s, 0);
++      y = nir_scalar_chase_alu_src(s, 1);
++      v = nir_scalar_chase_alu_src(s, 2);
++      break;
++
++   case nir_op_fmul:
++      x = nir_scalar_chase_alu_src(s, 0);
++      y = nir_scalar_chase_alu_src(s, 1);
++      break;
++
++   default:
++      return false;
++   }
++
++   for (unsigned u = 0; u < 2; ++u) {
++      struct sop_state new_state = *state;
++      union pco_sop_ch new_ch = { .v = SOP_TMP_ZERO };
++      unsigned a;
++
++      if (sop_match_u8(&new_state, nir_scalar_chase_movs(u ? y : x), &a) &&
++          sop_match_e(&new_state, u ? x : y, &new_ch) &&
++          (!v.def || sop_match_v(&new_state, v, &new_ch))) {
++         new_ch.a = a;
++         *state = new_state;
++         *ch = new_ch;
++         return true;
++      }
++   }
++
++   return false;
++}
++
++static unsigned sop_final_sel(const struct sop_state *state, unsigned sel)
++{
++   static const uint8_t f32_sel[] = {
++      PCO_SOP_SEL_F32_S0, PCO_SOP_SEL_F32_S1, PCO_SOP_SEL_F32_S2,
++      PCO_SOP_SEL_F32_S3, PCO_SOP_SEL_F32_S4, PCO_SOP_SEL_F32_S5,
++   };
++
++   if (sel >= SOP_TMP_U8)
++      return PCO_SOP_SEL_U8_S0 + sel - SOP_TMP_U8;
++
++   if (sel == SOP_TMP_ZERO)
++      return PCO_SOP_SEL_ZERO;
++
++   sel += !!state->u8;
++   assert(sel < ARRAY_SIZE(f32_sel));
++   return f32_sel[sel];
++}
++
++static bool pack_f16sop(nir_builder *b,
++                        nir_intrinsic_instr *intr,
++                        UNUSED void *cb_data)
++{
++   if (intr->intrinsic != nir_intrinsic_pack_pco ||
++       !unorm8_format_packs_bytes(nir_intrinsic_format(intr)))
++      return false;
++
++   nir_def *src = intr->src[0].ssa;
++   struct sop_state state = { 0 };
++   union pco_sop_ch ch[4];
++   unsigned dyn_chans = 0;
++
++   for (unsigned c = 0; c < ARRAY_SIZE(ch); ++c) {
++      ch[c] = (union pco_sop_ch){
++         .a = SOP_TMP_ZERO,
++         .e = SOP_TMP_ZERO,
++         .v = SOP_TMP_ZERO,
++      };
++
++      if (c >= src->num_components)
++         continue;
++
++      nir_scalar s = nir_scalar_chase_movs(nir_get_scalar(src, c));
++      uint32_t bits;
++      dyn_chans += !scalar_const_bits(s, &bits);
++
++      /* The result is clamped anyway. */
++      sop_peel(&s, nir_op_fsat);
++
++      /* Every channel left needs one source at most. */
++      struct sop_state mad_state = state;
++      union pco_sop_ch mad_ch;
++      if (sop_match_mad(&mad_state, s, &mad_ch) &&
++          mad_state.num_f32 + !!mad_state.u8 +
++                (src->num_components - 1 - c) <=
++             ARRAY_SIZE(state.f32)) {
++         state = mad_state;
++         ch[c] = mad_ch;
++         continue;
++      }
++
++      if (!sop_match_v(&state, s, &ch[c]))
++         return false;
++   }
++
++   if (!dyn_chans || state.num_f32 + !!state.u8 > ARRAY_SIZE(state.f32))
++      return false;
++
++   b->cursor = nir_before_instr(&intr->instr);
++
++   nir_def *srcs[6];
++   unsigned num_srcs = 0;
++   if (state.u8)
++      srcs[num_srcs++] = state.u8;
++   for (unsigned u = 0; u < state.num_f32; ++u)
++      srcs[num_srcs++] = nir_mov_scalar(b, state.f32[u]);
++   while (num_srcs < ARRAY_SIZE(srcs))
++      srcs[num_srcs++] = nir_undef(b, 1, 32);
++
++   for (unsigned c = 0; c < ARRAY_SIZE(ch); ++c) {
++      ch[c].a = sop_final_sel(&state, ch[c].a);
++      ch[c].e = sop_final_sel(&state, ch[c].e);
++      ch[c].v = sop_final_sel(&state, ch[c].v);
++   }
++
++   nir_def_replace(&intr->def,
++                   nir_zz_f16sop_u8mad_pco(b,
++                                           srcs[0],
++                                           srcs[1],
++                                           srcs[2],
++                                           srcs[3],
++                                           srcs[4],
++                                           srcs[5],
++                                           .sop_ch0 = ch[0].u,
++                                           .sop_ch1 = ch[1].u,
++                                           .sop_ch2 = ch[2].u,
++                                           .sop_ch3 = ch[3].u));
++
++   return true;
++}
++
++/**
++ * \brief Packs 8-bit UNORM pixel outputs with F16SOP, together with the last
++ * step of the blending: dst * factor + src for all channels and the
++ * conversions from and to 8-bit UNORM are a single instruction group.
++ *
++ * \param[in,out] shader NIR shader.
++ * \return True if the pass made progress.
++ */
++bool pco_nir_pack_f16sop(nir_shader *shader)
++{
++   return nir_shader_intrinsics_pass(shader,
++                                     pack_f16sop,
++                                     nir_metadata_control_flow,
++                                     NULL);
++}
+diff --git a/src/imagination/pco/pco_ops.py b/src/imagination/pco/pco_ops.py
+index b0dd8906f3a..fd72f6415b7 100644
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -375,6 +375,10 @@ O_FLOGCN = hw_op('flogcn', OM_ALU, 1, 1, [], [[RM_ABS, RM_NEG]])
+ O_FEXP = hw_op('fexp', OM_ALU, 1, 1, [], [[RM_ABS, RM_NEG]])
+ O_FRED = hw_op('fred', OM_ALU + [OM_FRED_TYPE, OM_FRED_PART], 3, 3, [], [[RM_ABS, RM_NEG]])
+ O_FSINC = hw_op('fsinc', OM_ALU, 2, 1)
++# w0 = unorm u8888 of a * e + v for each channel, all operands picked from S0-S5
++# (see enum pco_sop_sel). One op for each number of sources.
++OM_SOP_CH = [op_mod(f'sop_ch{c}', BaseType.uint) for c in range(4)]
++O_F16SOP_U8MAD = [hw_op(f'f16sop.u8mad{n}', OM_ALU + OM_SOP_CH, 1, n) for n in range(2, 7)]
+ O_MBYP = hw_op('mbyp', OM_ALU, 1, 1, [], [[RM_ABS, RM_NEG]])
+ O_FDSX = hw_op('fdsx', OM_ALU, 1, 1, [], [[RM_ABS, RM_NEG]])
+ O_FDSXF = hw_op('fdsxf', OM_ALU, 1, 1, [], [[RM_ABS, RM_NEG]])
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index df4df90f751..0936c45bbfe 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -3492,6 +3492,56 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+       break;
+    }
+ 
++   case nir_intrinsic_zz_f16sop_u8mad_pco: {
++      pco_ref s[6];
++      unsigned num_srcs = 0;
++      while (num_srcs < ARRAY_SIZE(s) && !nir_src_is_undef(intr->src[num_srcs])) {
++         s[num_srcs] = src[num_srcs];
++         ++num_srcs;
++      }
++
++      /* There is no variant with one source. */
++      if (num_srcs == 1)
++         s[num_srcs++] = s[0];
++
++#define SOP_CHS                                   \
++   .sop_ch0 = nir_intrinsic_sop_ch0(intr),        \
++   .sop_ch1 = nir_intrinsic_sop_ch1(intr),        \
++   .sop_ch2 = nir_intrinsic_sop_ch2(intr),        \
++   .sop_ch3 = nir_intrinsic_sop_ch3(intr)
++      pco_builder *b = &tctx->b;
++      switch (num_srcs) {
++      case 2:
++         instr = pco_f16sop_u8mad2(b, dest, s[0], s[1], SOP_CHS);
++         break;
++      case 3:
++         instr = pco_f16sop_u8mad3(b, dest, s[0], s[1], s[2], SOP_CHS);
++         break;
++      case 4:
++         instr = pco_f16sop_u8mad4(b, dest, s[0], s[1], s[2], s[3], SOP_CHS);
++         break;
++      case 5:
++         instr =
++            pco_f16sop_u8mad5(b, dest, s[0], s[1], s[2], s[3], s[4], SOP_CHS);
++         break;
++      case 6:
++         instr = pco_f16sop_u8mad6(b,
++                                   dest,
++                                   s[0],
++                                   s[1],
++                                   s[2],
++                                   s[3],
++                                   s[4],
++                                   s[5],
++                                   SOP_CHS);
++         break;
++      default:
++         UNREACHABLE("");
++      }
++#undef SOP_CHS
++      break;
++   }
++
+    case nir_intrinsic_unpack_pco: {
+       enum pipe_format fmt = nir_intrinsic_format(intr);
+       enum pco_pck_fmt pck_fmt = pco_pck_format_from_pipe_format(fmt);
+-- 
+2.56.1
+

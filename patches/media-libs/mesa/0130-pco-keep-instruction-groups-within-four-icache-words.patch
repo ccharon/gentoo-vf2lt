@@ -1,0 +1,83 @@
+From 028ab4fa0c8f863f444c8df4f04d3950f7641ba0 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:42:09 +0100
+Subject: [PATCH 130/131] pco: keep instruction groups within four icache words
+
+The hardware decodes at most four 8 byte words of an instruction group. A
+group of 28 bytes that starts at offset 6 of a word reaches into a fifth
+one, and what is there is not seen: its first destination was not written
+in tests on a BXE-4-32, while the same bytes at another offset worked.
+
+Fill up the previous group in that case, so that the long one starts at a
+word. Imagination's compiler pads its groups too.
+---
+ src/imagination/pco/pco_group_instrs.c | 39 ++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/src/imagination/pco/pco_group_instrs.c b/src/imagination/pco/pco_group_instrs.c
+index 4d1fa3066f9..cead73d7aea 100644
+--- a/src/imagination/pco/pco_group_instrs.c
++++ b/src/imagination/pco/pco_group_instrs.c
+@@ -19,6 +19,9 @@
+ 
+ #include <stdbool.h>
+ 
++/* Four icache words, also the limit of the length field in the header. */
++#define PCO_IGRP_MAX_BYTES (4 * ROGUE_ICACHE_ALIGN)
++
+ /**
+  * \brief Calculates the decode-assist value for an instruction group.
+  *
+@@ -123,6 +126,41 @@ static inline void calc_lengths(pco_igrp *igrp, unsigned *offset_bytes)
+    *offset_bytes += igrp->enc.len.total;
+ }
+ 
++/**
++ * \brief Keeps an instruction group within the four icache words that the
++ *        hardware can decode at once, by padding the previous group.
++ *
++ * The bytes in a fifth word are not seen, e.g. the destinations are wrong.
++ * Only groups longer than 26 bytes can get there.
++ *
++ * \param[in,out] prev_igrp The previous instruction group, or NULL.
++ * \param[in,out] igrp The instruction group.
++ * \param[in,out] offset_bytes The cumulative shader offset (in bytes).
++ */
++static inline void
++calc_span_padding(pco_igrp *prev_igrp, pco_igrp *igrp, unsigned *offset_bytes)
++{
++   unsigned offset_align = igrp->enc.offset % ROGUE_ICACHE_ALIGN;
++
++   if (offset_align + igrp->enc.len.total <= PCO_IGRP_MAX_BYTES)
++      return;
++
++   /* The first group is aligned. */
++   assert(prev_igrp);
++
++   /* The previous group ends in one of its four words, so it still has a valid
++    * length when that word is filled up.
++    */
++   unsigned padding = ROGUE_ICACHE_ALIGN - offset_align;
++   prev_igrp->enc.len.align_padding += padding;
++   prev_igrp->enc.len.total += padding;
++   assert(prev_igrp->enc.len.total <= PCO_IGRP_MAX_BYTES);
++   prev_igrp->hdr.length = prev_igrp->enc.len.total / 2;
++
++   igrp->enc.offset += padding;
++   *offset_bytes += padding;
++}
++
+ /**
+  * \brief Calculates the alignment padding to be applied to
+  *        the last instruction group in the shader.
+@@ -718,6 +756,7 @@ bool pco_group_instrs(pco_shader *shader)
+       igrp = NULL;
+       pco_foreach_igrp_in_func (cur, func) {
+          calc_lengths(cur, &offset_bytes);
++         calc_span_padding(igrp, cur, &offset_bytes);
+          igrp = cur;
+       }
+ 
+-- 
+2.56.1
+
