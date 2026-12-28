@@ -1,14 +1,14 @@
 # Status
 
-Last change: 2026-12-27. The system runs on the board from the NVMe SSD, booted by mainline U-Boot 2026.10 from the SPI flash:
+Last change: 2026-12-28. The system runs on the board from the NVMe SSD, booted by mainline U-Boot 2026.10 from the SPI flash:
 desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 
 | Component | Version | Built | QEMU | Board |
 |---|---|---|---|---|
-| Kernel | gentoo-kernel 7.3.11 + 58 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
+| Kernel | gentoo-kernel 7.3.11 + 73 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
-| Mesa | 26.3.2 + 127 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
+| Mesa | 26.3.2 + 128 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
@@ -16,6 +16,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
 | Ethernet | - | yes | cannot be emulated | 1 Gbit/s link, about 1 % receive errors, see Known limits |
 | HDMI audio | - | yes | cannot be emulated | open |
+| Video decoder (H.264, HEVC) | kernel patches 0062 to 0072, `wave511-jh7110-firmware` 1.0 | yes | cannot be emulated | works, output identical to the CPU decoder, see Video |
 
 The full image was tested with `image/build/70-vm.py`: it starts the kernel of the image directly,
 because the UKI carries the device tree of the board.
@@ -38,7 +39,29 @@ JH7110 drivers. The vendor U-Boot was built from the vendor source for QEMU with
 
 Copying memory with the CPU reaches about 496 MB/s.
 
+## Video
+
+Measured on the board, test videos with 30 pictures per second (4K: 24):
+
+| Playback | Result |
+|---|---|
+| decoding 1080p H.264, without display | 178 pictures/s, CPU 42 |
+| decoding 1080p HEVC, without display | 217 pictures/s, CPU 23 |
+| mpv on the overlay plane, 1080p, window without a frame or full screen | 30 pictures/s on the screen |
+| mpv on the overlay plane, 4K HEVC | 24 pictures/s on the screen |
+| mpv, 1080p, window with a frame | 4 to 5 pictures/s on the screen |
+| Firefox 162, H.264, hardware decoder | decodes 30 pictures/s, shows about 14 (1080p window), 17 (720p window), 9 (720p full screen) |
+| Firefox 162, 1080p H.264, CPU only | decodes 16 pictures/s, shows none in time |
+
+- The overlay plane needs `KWIN_USE_OVERLAYS=1` in the environment of KWin and mpv with `--vo=dmabuf-wayland
+  --hwdec=v4l2m2m --vd-lavc-o=pixel_format=nv12`. Neither is part of the image yet.
+- Firefox uses the decoder without any setting. It cannot decode VP9 and AV1; `media.mediasource.vp9.enabled=false`
+  and `media.av1.enabled=false` make Firefox offer only H.264 to web sites.
+
 ## Known limits
+
+- Video decoder: 10-bit video and 4K H.264 made mpv hang. Use the CPU for them.
+- Kernel patch 0061 (LAN) runs on the board, but was not tested with a cable.
 
 - HDMI output: 4K at 30 Hz or 1440p at 60 Hz at most (board specification, patch 0058).
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
@@ -64,6 +87,9 @@ Copying memory with the CPU reaches about 496 MB/s.
 
 ## Changelog
 
+- 2026-12-28: Hardware video: decoder driver and firmware, overlay plane (kernel patches 0062 to 0073, KWin patch 0001).
+  Mesa patch 0128 fixes wrong colours of decoded video, checked with known colour patches: all within 1/255.
+- 2026-12-28: Kernel patches 0059 and 0060 remove misleading HDMI, I2C and RTC errors from the boot log.
 - 2026-12-27: `vf2lt-config-5`: the SDDM greeter uses 1920x1080 like the console, see Known limits. 10 of 10 restarts of
   SDDM with this resolution had a picture.
 - 2026-12-27: `vf2lt-config-4`: transparent huge pages `always`, `vm.page-cluster=0`; zram uses lz4 instead of zstd

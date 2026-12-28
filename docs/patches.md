@@ -30,6 +30,11 @@ latest revision.
 | 0056 | `riscv_alternative_fix_offsets` with the 7.3 prototype | **local** | from 7.4 on |
 | 0057 | Wi-Fi: cfg80211 key API with `bool pairwise` | **local** | the series needs `enum nl80211_key_type` |
 | 0058 | HDMI: reject modes above 297 MHz (4K60: not specified, no scrambling in the driver) | **local** | the bridge driver limits or supports it itself |
+| 0059 | HDMI: no bogus I2C device for `ports`, removes two errors from the boot log | **local**, tested on the board | fixed in the bridge driver |
+| 0060 | RTC: an unset clock at boot is information, not an error | **local**, tested on the board | same in the RTC core |
+| 0061 | LAN: wait up to 3 s for the DMA reset | **local**, value from StarFive `e9eb75b4dc`, compiled, untested on the board | same in mainline |
+| 0062–0072 | video decoder: Wave511 (H.264, HEVC) in the `wave5` driver, DT node, fixes for power saving, seeking and the end of a video | <https://github.com/jtpsinc/jh7110-video-ubuntu-24.04>, commit `54352e372b80`, for 7.4-rc7 and tested there on a VisionFive 2 v1.3B; 0067: context adapted to 7.3 | mainline supports the JH7110 |
+| 0073 | DC8200: overlay plane for video (NV12, I420, P010 and others, scaling). KWin 6.7 uses it only with `KWIN_USE_OVERLAYS=1` | <https://github.com/jtpsinc/jh7110-smooth-video-ubuntu-24.04>, commit `e041918a0495`; ported to 7.3 | mainline has the plane |
 
 0043/0044 are backports; review 0042 and 0048 whenever that series is updated.
 
@@ -39,9 +44,15 @@ Deliberately **not** included:
 - verisilicon fixes v3, blend and modifier patches: already in 7.3.11.
 - `sifive_ccache: skip disabled nodes`: does not affect this board.
 
+## KWin (`patches/kde-plasma/kwin`)
+
+| No. | Purpose | Source | Required |
+|---|---|---|---|
+| 0001 | show video on the overlay plane of kernel patch 0073, for windows without a frame and in full screen; only active with `KWIN_USE_OVERLAYS=1` | **local**, for 6.7.6 | performance |
+
 ## Mesa (`patches/media-libs/mesa`)
 
-125 patches of the PowerVR performance work plus two local patches, ported from Mesa main `9a2b374656d` (the
+125 patches of the PowerVR performance work plus three local patches, ported from Mesa main `9a2b374656d` (the
 commit both sources are written for) to the release 26.3.2. Without them a full-HD copy on the GPU takes more
 than 100 ms and the desktop is barely usable. The commit message of each patch explains what it does.
 
@@ -60,6 +71,7 @@ than 100 ms and the desktop is barely usable. The commit message of each patch e
 | 0125 | zink: reset finished batches in a job of their own | OPV-M 0021 | performance |
 | 0126 | keep the numbers of the NIR intrinsics stable, see the trap below | **local** | **yes** |
 | 0127 | adapt the series to code that is new in Mesa 26.3, see "Silent conflicts" | **local** | **yes**, KWin crashes without it |
+| 0128 | honour the plane offset of imported dma-bufs; NV12 from the video decoder had wrong colours whenever the GPU drew it | **local** | **yes** for hardware video |
 
 AYJ = <https://github.com/ayiejosh/a733-powervr-fex>, `mesa/open-driver-series`, commit `fd50d1520d11`, MIT
 license, written for the BXM-4-64 of the Allwinner A733. OPV-M = directory `mesa/patches-git9a2b374` of OPV
