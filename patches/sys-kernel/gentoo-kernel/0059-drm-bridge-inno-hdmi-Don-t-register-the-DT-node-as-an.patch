@@ -1,0 +1,25 @@
+From: vf2lt <vf2lt@localhost>
+Subject: [PATCH] drm/bridge: inno-hdmi: Don't register the DT node as an I2C bus
+
+[vf2lt: local] The DDC adapter used the device tree node of the HDMI
+controller. The I2C core then takes every child of that node for an I2C
+device and fails on "ports", which describes the video links:
+
+  i2c i2c-7: of_i2c: modalias failure on .../controller/ports
+  i2c i2c-7: Failed to create I2C device for .../controller/ports
+
+Nothing looks up the adapter by its node; the bridge gets a pointer to
+it. Leave the node unset.
+---
+diff --git a/drivers/gpu/drm/bridge/inno-hdmi.c b/drivers/gpu/drm/bridge/inno-hdmi.c
+index 2f64cf6..e2d0d0c 100644
+--- a/drivers/gpu/drm/bridge/inno-hdmi.c
++++ b/drivers/gpu/drm/bridge/inno-hdmi.c
+@@ -1257,7 +1257,6 @@ static struct i2c_adapter *inno_hdmi_i2c_adapter(struct inno_hdmi *hdmi)
+ 	adap = &i2c->adap;
+ 	adap->owner = THIS_MODULE;
+ 	adap->dev.parent = hdmi->dev;
+-	adap->dev.of_node = hdmi->dev->of_node;
+ 	adap->algo = &inno_hdmi_algorithm;
+ 	strscpy(adap->name, "Inno HDMI", sizeof(adap->name));
+ 	i2c_set_adapdata(adap, hdmi);

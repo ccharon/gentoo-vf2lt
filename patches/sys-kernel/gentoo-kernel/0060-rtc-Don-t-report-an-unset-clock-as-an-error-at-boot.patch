@@ -1,0 +1,31 @@
+From: vf2lt <vf2lt@localhost>
+Subject: [PATCH] rtc: Don't report an unset clock as an error at boot
+
+[vf2lt: local] The RTC of the JH7110 loses its time at every reboot,
+because OpenSBI resets the board through the PMIC. The driver then returns
+-EINVAL until the time is set, which is the normal answer for a clock
+without a valid time. Log that as information and keep the error for real
+read failures.
+
+CONFIG_RTC_HCTOSYS=n would hide the message too, but the kernel also uses
+that code to correct the system time after suspend.
+---
+diff --git a/drivers/rtc/class.c b/drivers/rtc/class.c
+index 18ea141..f4d48dd 100644
+--- a/drivers/rtc/class.c
++++ b/drivers/rtc/class.c
+@@ -65,8 +65,12 @@ static void rtc_hctosys(struct rtc_device *rtc)
+ 
+ 	err = rtc_read_time(rtc, &tm);
+ 	if (err) {
+-		dev_err(rtc->dev.parent,
+-			"hctosys: unable to read the hardware clock\n");
++		/* -EINVAL: the clock works but was never set, normal without a battery */
++		if (err == -EINVAL)
++			dev_info(rtc->dev.parent, "hctosys: hardware clock is not set\n");
++		else
++			dev_err(rtc->dev.parent,
++				"hctosys: unable to read the hardware clock\n");
+ 		goto err_read;
+ 	}
+ 
