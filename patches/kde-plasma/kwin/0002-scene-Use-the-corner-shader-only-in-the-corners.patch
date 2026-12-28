@@ -1,0 +1,177 @@
+Subject: [PATCH] scene: Use the corner shader and blending only where needed
+
+A window with rounded corners was drawn completely with the corner shader
+and with blending. That is expensive on a slow GPU like the BXE-4-32 of the
+JH7110, although only the pixels in the corners need it.
+
+Split the surface into its opaque part, the translucent rest and the
+corners. Only plain translations with corners on whole pixels are split,
+everything else is drawn as before.
+
+--- a/src/scene/itemrenderer_opengl.cpp
++++ b/src/scene/itemrenderer_opengl.cpp
+@@ -23,6 +23,9 @@
+ #include "scene/workspacescene.h"
+ #include "utils/common.h"
+ 
++#include <QTransform>
++#include <cmath>
++
+ namespace KWin
+ {
+ 
+@@ -111,7 +114,7 @@
+     m_blendingEnabled = enabled;
+ }
+ 
+-static RenderGeometry clipQuads(const Item *item, const ItemRendererOpenGL::RenderContext *context)
++static RenderGeometry clipQuads(const Item *item, const ItemRendererOpenGL::RenderContext *context, const Region &deviceClip)
+ {
+     const WindowQuadList quads = item->quads();
+ 
+@@ -125,11 +128,11 @@
+ 
+     // split all quads in bounding rect with the actual rects in the region
+     for (const WindowQuad &quad : std::as_const(quads)) {
+-        if (context->deviceClip != Region::infinite() && !context->hardwareClipping) {
++        if (deviceClip != Region::infinite() && !context->hardwareClipping) {
+             // Scale to device coordinates, rounding as needed.
+             const RectF deviceBounds = quad.bounds().scaled(scale).rounded();
+ 
+-            for (const Rect &deviceClipRect : context->deviceClip.rects()) {
++            for (const Rect &deviceClipRect : deviceClip.rects()) {
+                 const RectF relativeDeviceClipRect = RectF(deviceClipRect).translated(-itemToDeviceTranslation);
+                 const RectF intersected = relativeDeviceClipRect.intersected(deviceBounds);
+                 if (intersected.isValid()) {
+@@ -150,6 +153,76 @@
+     return geometry;
+ }
+ 
++struct SurfaceParts
++{
++    // Opaque and not touched by a rounded corner: neither blending nor the corner shader is needed.
++    Region opaque;
++    // Translucent, but not touched by a rounded corner.
++    Region translucent;
++    // Everything else.
++    Region rounded;
++};
++
++/**
++ * Splits the device clip of a surface by how much work its pixels need. The corner shader and
++ * blending are expensive on slow GPUs, but only a few pixels in the corners really need them.
++ */
++static std::optional<SurfaceParts> splitSurface(const SurfaceItem *item, const ItemRendererOpenGL::RenderContext *context)
++{
++    if (context->hardwareClipping || context->deviceClip == Region::infinite()) {
++        return std::nullopt;
++    }
++    const QMatrix4x4 &transform = context->transformStack.top();
++    if (transform.toTransform().type() > QTransform::TxTranslate) {
++        return std::nullopt;
++    }
++    const QPointF itemToDevice = transform.map(QPointF(0., 0.)) - context->viewportOrigin + context->renderOffset;
++    if (itemToDevice != QPointF(itemToDevice.toPoint())) {
++        return std::nullopt;
++    }
++
++    Region plain = context->deviceClip;
++    if (!context->cornerStack.isEmpty()) {
++        const auto &corner = context->cornerStack.top();
++        const RectF box = corner.box.translated(itemToDevice);
++        const Rect deviceBox = box.rounded();
++        if (box != RectF(deviceBox)) {
++            // the straight edges are blended, too
++            return std::nullopt;
++        }
++        const QVector4D radius = corner.radius.toVector();
++        const int topLeft = std::ceil(radius.x());
++        const int topRight = std::ceil(radius.y());
++        const int bottomLeft = std::ceil(radius.z());
++        const int bottomRight = std::ceil(radius.w());
++        plain &= deviceBox;
++        plain -= Rect(deviceBox.x(), deviceBox.y(), topLeft, topLeft);
++        plain -= Rect(deviceBox.x() + deviceBox.width() - topRight, deviceBox.y(), topRight, topRight);
++        plain -= Rect(deviceBox.x(), deviceBox.y() + deviceBox.height() - bottomLeft, bottomLeft, bottomLeft);
++        plain -= Rect(deviceBox.x() + deviceBox.width() - bottomRight, deviceBox.y() + deviceBox.height() - bottomRight, bottomRight, bottomRight);
++    }
++
++    Region opaque;
++    if (!item->hasAlphaChannel()) {
++        opaque = plain;
++    } else {
++        const RegionF itemOpaque = item->opaque();
++        for (const RectF &rect : itemOpaque.rects()) {
++            const RectF deviceRect = rect.scaled(context->renderTargetScale).translated(itemToDevice);
++            if (deviceRect == RectF(deviceRect.rounded())) {
++                opaque |= deviceRect.rounded();
++            }
++        }
++        opaque &= plain;
++    }
++
++    return SurfaceParts{
++        .opaque = opaque,
++        .translucent = plain - opaque,
++        .rounded = context->deviceClip - plain,
++    };
++}
++
+ void ItemRendererOpenGL::createRenderNode(Item *item, RenderContext *context, const std::function<bool(Item *)> &filter, const std::function<bool(Item *)> &holeFilter)
+ {
+     bool hole = false;
+@@ -204,7 +277,7 @@
+ 
+     item->preprocess();
+ 
+-    RenderGeometry geometry = clipQuads(item, context);
++    RenderGeometry geometry = clipQuads(item, context, context->deviceClip);
+ 
+     if (auto shadowItem = qobject_cast<ShadowItem *>(item)) {
+         if (!geometry.isEmpty()) {
+@@ -247,14 +320,17 @@
+     } else if (auto surfaceItem = qobject_cast<SurfaceItem *>(item)) {
+         auto texture = static_cast<TextureOpenGL *>(surfaceItem->texture());
+         if (texture && !texture->planes().isEmpty()) {
+-            if (!geometry.isEmpty()) {
++            const auto addNode = [&](const RenderGeometry &nodeGeometry, bool hasAlpha, bool roundedCorners) {
++                if (nodeGeometry.isEmpty()) {
++                    return;
++                }
+                 RenderNode &renderNode = context->renderNodes.emplace_back(RenderNode{
+                     .traits = texture->planes().count() == 1 ? ShaderTrait::MapTexture : ShaderTrait::MapMultiPlaneTexture,
+                     .textures = texture->planes(),
+-                    .geometry = geometry,
++                    .geometry = nodeGeometry,
+                     .transformMatrix = context->transformStack.top(),
+                     .opacity = context->opacityStack.top(),
+-                    .hasAlpha = surfaceItem->hasAlphaChannel(),
++                    .hasAlpha = hasAlpha,
+                     .colorDescription = item->colorDescription(),
+                     .renderingIntent = item->renderingIntent(),
+                     .bufferReleasePoint = texture->releasePoint(),
+@@ -267,7 +343,7 @@
+                     renderNode.traits |= ShaderTrait::YuvConversion;
+                 }
+ 
+-                if (!context->cornerStack.isEmpty()) {
++                if (roundedCorners && !context->cornerStack.isEmpty()) {
+                     const auto &top = context->cornerStack.top();
+ 
+                     renderNode.traits |= ShaderTrait::RoundedCorners;
+@@ -278,6 +354,15 @@
+                                                top.box.height() * 0.5),
+                     renderNode.borderRadius = top.radius.toVector();
+                 }
++            };
++            if (geometry.isEmpty()) {
++                // nothing to draw
++            } else if (const auto parts = splitSurface(surfaceItem, context)) {
++                addNode(clipQuads(item, context, parts->opaque), false, false);
++                addNode(clipQuads(item, context, parts->translucent), surfaceItem->hasAlphaChannel(), false);
++                addNode(clipQuads(item, context, parts->rounded), surfaceItem->hasAlphaChannel(), true);
++            } else {
++                addNode(geometry, surfaceItem->hasAlphaChannel(), true);
+             }
+         }
+     } else if (auto imageItem = qobject_cast<ImageItem *>(item)) {
