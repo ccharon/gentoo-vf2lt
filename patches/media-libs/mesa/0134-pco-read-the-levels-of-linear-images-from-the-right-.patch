@@ -1,0 +1,107 @@
+From 4513d8c0a819abe5635d8835205166e12b3f8a12 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:01:17 +0100
+Subject: [PATCH] pco: read the levels of linear images from the right field
+
+Word 1 of the texture state of a linear image is laid out differently: the
+number of mip levels is where other images have the base level, and the
+stride covers the number of levels and the depth. textureSize() added the
+number of levels to the LOD, so it returned half the width and height.
+
+Firefox normalizes the texture coordinates of video with textureSize(), so
+video from a hardware decoder, imported as linear dma-bufs, only covered
+the upper left quarter, with its last row and column repeated.
+
+textureQueryLevels(), textureQueryLod() and the array index limit used
+the wrong fields too.
+---
+ src/imagination/pco/usclib/tex.cl | 49 ++++++++++++++++++-------------
+ 1 file changed, 28 insertions(+), 21 deletions(-)
+
+diff --git a/src/imagination/pco/usclib/tex.cl b/src/imagination/pco/usclib/tex.cl
+index 58ada4d0b4e..77d6bc23347 100644
+--- a/src/imagination/pco/usclib/tex.cl
++++ b/src/imagination/pco/usclib/tex.cl
+@@ -13,16 +13,34 @@
+ #include "libcl.h"
+ #include "util/u_math.h"
+ 
++/* Unpacks word 1 of a texture state. In that of a linear image the number of
++ * levels takes the place of the base level and the stride that of the number of
++ * levels and the depth. It has neither a base level nor layers.
++ */
++static struct ROGUE_TEXSTATE_IMAGE_WORD1
++unpack_image_word1(uint4 tex_state)
++{
++   uint32_t word0[] = {tex_state.x, tex_state.y};
++   uint32_t word1[] = {tex_state.z, tex_state.w};
++   struct ROGUE_TEXSTATE_IMAGE_WORD0 image_word0;
++   struct ROGUE_TEXSTATE_IMAGE_WORD1 image_word1;
++
++   ROGUE_TEXSTATE_IMAGE_WORD0_unpack(word0, &image_word0);
++   ROGUE_TEXSTATE_IMAGE_WORD1_unpack(word1, &image_word1);
++
++   if (image_word0.textype == ROGUE_TEXSTATE_TEXTYPE_STRIDE) {
++      image_word1.num_mip_levels = image_word1.baselevel;
++      image_word1.baselevel = 0;
++      image_word1.depth = 0;
++   }
++
++   return image_word1;
++}
+ 
+ uint
+ usclib_tex_state_levels(uint4 tex_state)
+ {
+-   uint32_t texstate_image_word1[] = {tex_state.z, tex_state.w};
+-   struct ROGUE_TEXSTATE_IMAGE_WORD1 texstate_image_struct;
+-
+-   ROGUE_TEXSTATE_IMAGE_WORD1_unpack(texstate_image_word1, &texstate_image_struct);
+-
+-   return texstate_image_struct.num_mip_levels;
++   return unpack_image_word1(tex_state).num_mip_levels;
+ }
+ 
+ uint
+@@ -52,24 +70,18 @@ usclib_tex_state_address(uint4 tex_state)
+ uint
+ usclib_tex_state_array_max(uint4 tex_state)
+ {
+-   uint32_t texstate_image_word1[] = {tex_state.z, tex_state.w};
+-   struct ROGUE_TEXSTATE_IMAGE_WORD1 texstate_image_struct;
+-
+-   ROGUE_TEXSTATE_IMAGE_WORD1_unpack(texstate_image_word1, &texstate_image_struct);
+-
+-   return texstate_image_struct.depth;
++   return unpack_image_word1(tex_state).depth;
+ }
+ 
+ uint3
+ usclib_tex_state_size(uint4 tex_state, uint num_comps, enum glsl_sampler_dim dim, bool is_array, bool is_image, uint lod)
+ {
+    uint32_t texstate_image_word0[] = {tex_state.x, tex_state.y};
+-   uint32_t texstate_image_word1[] = {tex_state.z, tex_state.w};
+    struct ROGUE_TEXSTATE_IMAGE_WORD0 texstate_image_struct0;
+-   struct ROGUE_TEXSTATE_IMAGE_WORD1 texstate_image_struct1;
++   struct ROGUE_TEXSTATE_IMAGE_WORD1 texstate_image_struct1 =
++      unpack_image_word1(tex_state);
+ 
+    ROGUE_TEXSTATE_IMAGE_WORD0_unpack(texstate_image_word0, &texstate_image_struct0);
+-   ROGUE_TEXSTATE_IMAGE_WORD1_unpack(texstate_image_word1, &texstate_image_struct1);
+ 
+    lod += texstate_image_struct1.baselevel;
+ 
+@@ -96,12 +108,7 @@ usclib_tex_state_size(uint4 tex_state, uint num_comps, enum glsl_sampler_dim dim
+ uint
+ usclib_tex_state_base_level(uint4 tex_state)
+ {
+-   uint32_t texstate_image_word1[] = {tex_state.z, tex_state.w};
+-   struct ROGUE_TEXSTATE_IMAGE_WORD1 texstate_image_struct;
+-
+-   ROGUE_TEXSTATE_IMAGE_WORD1_unpack(texstate_image_word1, &texstate_image_struct);
+-
+-   return texstate_image_struct.baselevel;
++   return unpack_image_word1(tex_state).baselevel;
+ }
+ 
+ bool
