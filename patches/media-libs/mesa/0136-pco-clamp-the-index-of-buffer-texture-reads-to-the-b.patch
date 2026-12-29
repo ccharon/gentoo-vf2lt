@@ -1,0 +1,88 @@
+From c6f4d364245354847b976683700b95321b19bc37 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 01:03:51 +0100
+Subject: [PATCH] pco: clamp the index of buffer texture reads to the buffer
+
+Buffer views are sampled as linear images of 8192 texels per row. The
+hardware only knows the bounds of that image, and its last row usually
+ends beyond the buffer, so reads past the last element were not stopped.
+
+No invalid program is needed for that: Mesa's uploads from pixel buffer
+objects draw a quad that reads the buffer, and with an odd height the
+helper invocations of the last quads read one row too many. If nothing is
+mapped behind the buffer that is a page fault, and the context is lost.
+Firefox ran into it when playing videos.
+
+It became likely with buffer views of more than 65536 texels, as smaller
+buffers mostly sit in larger allocations.
+
+Uploads of 1850x257 and 1850x259 RGBA8 from a buffer at the end of the
+mapped addresses faulted every time and don't any more. A 1920x1080 RGBA8
+upload from a buffer takes 10.6 instead of 9.3 ms.
+---
+ src/imagination/pco/pco_nir_tex.c | 35 +++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/src/imagination/pco/pco_nir_tex.c b/src/imagination/pco/pco_nir_tex.c
+index 19addc4a745..ee8230f891e 100644
+--- a/src/imagination/pco/pco_nir_tex.c
++++ b/src/imagination/pco/pco_nir_tex.c
+@@ -38,6 +38,28 @@ static inline nir_def *get_src_def(nir_tex_instr *tex,
+    return src_idx >= 0 ? tex->src[src_idx].src.ssa : NULL;
+ }
+ 
++/**
++ * \brief Clamps the index of a buffer read to the elements of the buffer.
++ *
++ * Buffers are sampled as linear images whose last row usually ends beyond the
++ * buffer, so the bounds of the image don't stop reads past its end. Helper
++ * invocations are enough to cause those: the quads along the last row of an
++ * upload with an odd height read one row too many, which is a page fault when
++ * nothing is mapped behind the buffer.
++ *
++ * \param[in] b NIR builder.
++ * \param[in] index Element index.
++ * \param[in] tex_meta Texture metadata words.
++ * \return The clamped index.
++ */
++static nir_def *
++clamp_buffer_index(nir_builder *b, nir_def *index, nir_def *tex_meta)
++{
++   nir_def *elems = nir_channel(b, tex_meta, PCO_IMAGE_META_BUFFER_ELEMS);
++
++   return nir_umin(b, index, nir_iadd_imm(b, elems, -1));
++}
++
+ /**
+  * \brief Lowers a basic texture query (no sampling required).
+  *
+@@ -534,6 +556,8 @@ static bool lower_tex(nir_builder *b, nir_tex_instr *tex, void *cb_data)
+ 
+       tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
+       params.sampler_dim = tex->sampler_dim;
++      tex_srcs[nir_tex_src_coord] =
++         clamp_buffer_index(b, tex_srcs[nir_tex_src_coord], tex_meta);
+       tex_srcs[nir_tex_src_coord] =
+          nir_vec2(b,
+                   nir_umod_imm(b, tex_srcs[nir_tex_src_coord], 8192),
+@@ -1390,6 +1414,17 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+    /* Special case, override buffers to be 2D. */
+    if (image_dim == GLSL_SAMPLER_DIM_BUF) {
+       image_dim = GLSL_SAMPLER_DIM_2D;
++
++      /* Moving a write out of bounds to the last element would be wrong. */
++      if (is_load) {
++         nir_def *tex_meta = nir_load_tex_meta_pco(b,
++                                                   PCO_IMAGE_META_COUNT,
++                                                   elem,
++                                                   .desc_set = desc_set,
++                                                   .binding = binding);
++         coords = clamp_buffer_index(b, nir_channel(b, coords, 0), tex_meta);
++      }
++
+       coords = nir_vec2(b,
+                         nir_umod_imm(b, coords, 8192),
+                         nir_udiv_imm(b, coords, 8192));
+-- 
+2.56.1
+
