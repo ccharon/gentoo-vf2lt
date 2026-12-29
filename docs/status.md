@@ -94,7 +94,7 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
 - Boot text and the systemd-boot menu appear on the monitor from U-Boot 2026.10-r2 on, always with 1920x1080 at 60 Hz.
   A monitor that cannot show this mode stays dark until Linux starts. The factory U-Boot and -r1 use the serial port only.
-- U-Boot looks for USB devices once at its start. A keyboard behind a KVM switch must be connected to the board by then,
+- U-Boot looks for USB devices once at its start. A keyboard behind a KVM switch must be switched to the board by then,
   and it does not come back in the menu after switching away.
 - The monitor sometimes finds no signal after Linux switches from 1920x1080 to 2560x1440: seen once at a boot and in the
   second of 10 planned restarts of SDDM, one monitor, one cable. The registers of the HDMI transmitter were the same with
@@ -114,6 +114,18 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: U-Boot 2026.10-r3: a keyboard behind a KVM switch that comes up slowly works at the prompt and in the
+  systemd-boot menu, no more flood of `WARN endpoint is halted` (patches 0006 and 0007, `docs/patches.md`). Tested on the
+  VisionFive 2 1.3B, loaded over the serial line, not flashed yet: keyboard found in 4 of 4 starts after a
+  `reset`, `boot` typed at the prompt, countdown of the menu stopped with a key. Not tested yet: a start after power-on
+  and from the SPI flash. The mouse behind the same switch was found in 1 of these 4 starts;
+  U-Boot does not need it. Not tested on the Lite.
+- 2026-12-29: The same packages run on a VisionFive 2 1.3B with 8 GB (not Lite), image built with `VF2LT_BOARD`. Tested on
+  the board, started from the microSD card by the factory U-Boot: Plasma login, HDMI picture, GPU (window test without
+  errors), video decoder (H.264 and HEVC 1080p, output identical to the CPU decoder), 1.5 GHz, full CMA pool, USB, Wi-Fi
+  stick RTL8192CU. Not tested: both Ethernet ports, HDMI audio, eMMC. New: `vf2lt-boot-2`,
+  `vf2lt-config-7`, `sys-firmware/rtl8192cu-firmware`. Later moved to the NVMe SSD, with U-Boot 2026.10-r2 in the SPI
+  flash.
 - 2026-12-29: KDE Plasma with the global theme Schiefer is the default session, LXQt on KWin the second one
   (`vf2lt-config-6`). On the board after the login, without the theme: 1.08 GB of memory in use instead of 0.79 GB with
   LXQt, panel after 8.6 s instead of 5.5 s. Tested there with a new user: theme and panels at the first login, lock and

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Start U-Boot on the VisionFive 2 Lite over the serial line, without touching the SPI flash.
+"""Start U-Boot on the VisionFive 2 (Lite) over the serial line, without touching the SPI flash.
 
 Use: uart-boot DIR [TTY]     DIR holds u-boot-spl.bin.normal.out and u-boot.itb (/usr/share/vf2lt/u-boot)
 
 Start this first, then hold the BOOT button while switching the board on, and KEEP it pressed for about 30 s until the
 script says to release it: the SPL reads the button again and loads U-Boot from the SPI flash if it is not pressed.
-The boot ROM asks for the SPL by XMODEM, the SPL asks for U-Boot by YMODEM. Afterwards the script shows the serial output until Ctrl-C. Needs lrzsz. No other program
-may read the serial port meanwhile. For rescue and for testing a new U-Boot before flashing it, see docs/recovery.md.
+The VisionFive 2 (not Lite) has two switches instead of the button: set both to H before switching on, and back to L
+when you are done.
+The boot ROM asks for the SPL by XMODEM, the SPL asks for U-Boot by YMODEM. Afterwards the script shows the serial output
+until Ctrl-C. Needs lrzsz. No other program may read the serial port meanwhile. For rescue and for testing a new U-Boot
+before flashing it, see docs/recovery.md.
 """
 import os, select, subprocess, sys, termios, time, tty
 

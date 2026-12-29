@@ -24,6 +24,9 @@ says that it can be released. The SPL reads the button again: if it is not press
 Sending U-Boot then takes almost 3 minutes. SPL and U-Boot run from RAM and boot the installed system. The flash is not
 changed; without the button the board starts as before.
 
+The VisionFive 2 (not Lite) has no such button but two switches, RGPIO_0 and RGPIO_1: set both to H before switching the
+board on, and both back to L when you are done.
+
 ## Rescue
 
 1. Start the board as above with a U-Boot known to work. Linux boots from the SSD or the SD card.

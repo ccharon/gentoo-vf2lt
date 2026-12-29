@@ -1,0 +1,44 @@
+From 637b7b97ea4ed698541df5dbab1a4dff9d59224a Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 14:48:12 +0100
+Subject: [PATCH] usb: xhci: resume a halted control endpoint before the next
+ transfer
+
+xhci_ctrl_tx() resets the endpoint only after a stall. After any other
+transfer error, for example a transaction error, the endpoint stays halted
+and every further control transfer to the device fails with
+"WARN endpoint is halted". While a hub is scanned for devices this repeats
+until the scan times out, and all devices behind the hub are missing.
+
+Resume the endpoint at the start of the transfer, as xhci_bulk_tx() does.
+
+[vf2lt: local patch, not sent upstream]
+---
+ drivers/usb/host/xhci-ring.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/usb/host/xhci-ring.c b/drivers/usb/host/xhci-ring.c
+index 5371b72a..74be87c3 100644
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -935,6 +935,17 @@ int xhci_ctrl_tx(struct usb_device *udev, unsigned long pipe,
+ 	struct xhci_ep_ctx *ep_ctx = NULL;
+ 	ep_ctx = xhci_get_ep_ctx(ctrl, virt_dev->out_ctx, ep_index);
+ 
++	/*
++	 * A transfer error other than a stall leaves the endpoint halted.
++	 * Resume it like xhci_bulk_tx() does, or all further control
++	 * transfers to this device fail.
++	 */
++	if ((le32_to_cpu(ep_ctx->ep_info) & EP_STATE_MASK) == EP_STATE_HALTED) {
++		reset_ep(udev, ep_index);
++		xhci_inval_cache((uintptr_t)virt_dev->out_ctx->bytes,
++				 virt_dev->out_ctx->size);
++	}
++
+ 	/* 1 TRB for setup, 1 for status */
+ 	num_trbs = 2;
+ 	/*
+-- 
+2.56.1
+

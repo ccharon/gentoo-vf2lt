@@ -67,7 +67,10 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
 
 ### VisionFive 2 (not Lite), 1.3B
 
-Prepared, **not tested on the board yet**. Same packages; `/etc/kernel/devicetree` names the device tree
+Runs from the NVMe SSD with mainline U-Boot 2026.10-r2 in the SPI flash; the microSD card with the factory U-Boot 2021.10
+works, too. Instead of the BOOT button of the Lite it has two switches, RGPIO_0 and RGPIO_1: both on L boot from the SPI
+flash, both on H load U-Boot over the serial line (`tools/uart-boot`). Go by the letters on the board, not by "ON" on the
+switch. On H a reboot ends in the boot ROM again. Same packages; `/etc/kernel/devicetree` names the device tree
 (`starfive/jh7110-starfive-visionfive-2-v1.3b.dtb`; without the file the hooks take the one of the Lite). Differences:
 JH7110 with up to 1.5 GHz, two Ethernet ports, no Wi-Fi on the board, `mmc 0` is the eMMC socket and `mmc 1` the microSD
 card. U-Boot recognizes the board by its EEPROM, one build serves both. Wi-Fi stick Edimax EW-7612UAn V2 (`7392:7822`,

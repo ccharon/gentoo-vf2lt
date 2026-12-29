@@ -1,0 +1,120 @@
+From c9d1ba5cb52216e1efe870f40db3fd9b66afc968 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 15:13:11 +0100
+Subject: [PATCH] usb: hub: find devices behind hubs that come up slowly
+
+Keyboard and mouse behind a KVM switch were missing in U-Boot after a cold
+start. Two faults of the port scan:
+
+- An over-current change, here caused by the inrush current at power-on,
+  scans the port again even if its device has just been set up. That resets
+  the device and leaves a dead copy of it. Scan again only after a failure.
+- A device that connects, goes away and comes back is given up at once. Keep
+  scanning the port for up to 10 s after the first loss, and give the device
+  the full connect timeout again. Nothing changes for ports without such a
+  device.
+
+[vf2lt: local patch, not sent upstream]
+---
+ common/usb_hub.c | 38 ++++++++++++++++++++++++++++++++------
+ 1 file changed, 32 insertions(+), 6 deletions(-)
+
+diff --git a/common/usb_hub.c b/common/usb_hub.c
+index 6a4bcec0..4eeaaaa3 100644
+--- a/common/usb_hub.c
++++ b/common/usb_hub.c
+@@ -50,11 +50,13 @@
+ #define HUB_DEBOUNCE_TIMEOUT	CONFIG_USB_HUB_DEBOUNCE_TIMEOUT
+ 
+ #define PORT_OVERCURRENT_MAX_SCAN_COUNT		3
++#define PORT_LOST_TIMEOUT			10000	/* ms */
+ 
+ struct usb_device_scan {
+ 	struct usb_device *dev;		/* USB hub device to scan */
+ 	struct usb_hub_device *hub;	/* USB hub struct */
+ 	int port;			/* USB port to scan */
++	ulong lost_timeout;		/* end of waiting for a lost device */
+ 	struct list_head list;
+ };
+ 
+@@ -335,7 +337,7 @@ static int usb_hub_port_reset(struct usb_device *dev, int port,
+ 		debug("Cannot enable port %i after %i retries, " \
+ 		      "disabling port.\n", port + 1, MAX_TRIES);
+ 		debug("Maybe the USB cable is bad?\n");
+-		return -1;
++		return portstatus & USB_PORT_STAT_CONNECTION ? -1 : -ENOTCONN;
+ 	}
+ 
+ 	usb_clear_port_feature(dev, port + 1, USB_PORT_FEAT_C_RESET);
+@@ -378,7 +380,7 @@ int usb_hub_port_connect_change(struct usb_device *dev, int port)
+ 	/* Reset the port */
+ 	ret = usb_hub_port_reset(dev, port, &portstatus);
+ 	if (ret < 0) {
+-		if (ret != -ENXIO)
++		if (ret != -ENXIO && ret != -ENOTCONN)
+ 			printf("cannot reset port %i!?\n", port + 1);
+ 		return ret;
+ 	}
+@@ -447,6 +449,8 @@ static int usb_scan_port(struct usb_device_scan *usb_scan)
+ 	struct usb_hub_device *hub;
+ 	int ret = 0;
+ 	int i;
++	bool lost = false;
++	ulong now;
+ 
+ 	dev = usb_scan->dev;
+ 	hub = usb_scan->hub;
+@@ -511,7 +515,23 @@ static int usb_scan_port(struct usb_device_scan *usb_scan)
+ 	/* A new USB device is ready at this point */
+ 	debug("devnum=%d port=%d: USB dev found\n", dev->devnum, i + 1);
+ 
+-	usb_hub_port_connect_change(dev, i);
++	ret = usb_hub_port_connect_change(dev, i);
++
++	/*
++	 * The device was there only for a moment. It may come back, as the ones
++	 * behind a KVM switch do some seconds after power-on: give it more time,
++	 * but do not hold up the boot for long.
++	 */
++	if (ret == -ENOTCONN) {
++		now = get_timer(0);
++		if (!usb_scan->lost_timeout)
++			usb_scan->lost_timeout = now + PORT_LOST_TIMEOUT;
++		lost = now < usb_scan->lost_timeout;
++		if (lost)
++			hub->connect_timeout = max(hub->connect_timeout,
++						   min(now + HUB_DEBOUNCE_TIMEOUT,
++						       usb_scan->lost_timeout));
++	}
+ 
+ 	if (portchange & USB_PORT_STAT_C_ENABLE) {
+ 		debug("port %d enable change, status %x\n", i + 1, portstatus);
+@@ -546,16 +566,22 @@ static int usb_scan_port(struct usb_device_scan *usb_scan)
+ 		/*
+ 		 * If the max-scan-count is not reached, return without removing
+ 		 * the device from scan-list. This will re-issue a new scan.
++		 * Not if the device has just been set up: another scan would
++		 * reset it and leave a dead copy of it behind.
+ 		 */
+-		if (hub->overcurrent_count[i] <=
++		if (ret < 0 && hub->overcurrent_count[i] <=
+ 		    PORT_OVERCURRENT_MAX_SCAN_COUNT)
+ 			return 0;
+ 
+ 		/* Otherwise the device will get removed */
+-		printf("Port %d over-current occurred %d times\n", i + 1,
+-		       hub->overcurrent_count[i]);
++		if (ret < 0)
++			printf("Port %d over-current occurred %d times\n", i + 1,
++			       hub->overcurrent_count[i]);
+ 	}
+ 
++	if (lost)
++		return 0;
++
+ 	/*
+ 	 * We're done with this device, so let's remove this device from
+ 	 * scanning list
+-- 
+2.56.1
+

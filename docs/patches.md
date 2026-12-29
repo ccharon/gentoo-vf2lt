@@ -217,6 +217,8 @@ port), and only then bisect, starting with 0112 and 0113.
 | 0003 | xHCI: isochronous endpoints are not configured; a camera at the same hub kept the keyboard from working | local | mainline skips them |
 | 0004 | wait 3 s instead of 1 s for USB devices behind hubs (KVM switch); costs about 2 s per boot | local | the keyboard is found without it |
 | 0005 | xHCI: polling an idle keyboard waits 10 ms instead of 5 s; robust abort of a transfer | local | mainline honours `nonblock` in the xHCI driver |
+| 0006 | xHCI: resume a halted control endpoint, as for bulk transfers; removes a flood of `WARN endpoint is halted` | local | mainline does the same |
+| 0007 | USB hub: do not scan a port again that works; wait for devices that go away and come back (keyboard behind a KVM switch) | local | keyboard works in the boot menu without it |
 
 Without 0001 U-Boot 2026.10 finds the PCIe bridge but no NVMe drive, and the board does not boot from the SSD. QEMU cannot
 show this. Found on the board: at the U-Boot prompt the drive answers in the configuration space only after
