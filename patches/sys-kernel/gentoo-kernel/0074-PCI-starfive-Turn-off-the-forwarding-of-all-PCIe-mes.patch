@@ -1,0 +1,83 @@
+From 97ba4853eef0dfbcd870a4a24c5da75eecfeb330 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 04:42:59 +0100
+Subject: [PATCH] PCI: starfive: Turn off the forwarding of all PCIe messages
+
+The bridge of the JH7110 can write PCIe messages it receives to memory. The
+driver only turns that off for LTR. Vendor defined messages stay enabled,
+with the reset value of the address: 0x60000000, ordinary RAM on every board
+with this SoC.
+
+An SK hynix BC901 NVMe drive sends a Readiness Notification (a PCI-SIG
+defined message, vendor defined type 1) each time its link leaves L1. Each
+one overwrote 16 bytes at 0x60000000:
+
+  00000034 7f000001 01000000 00000008
+
+With one read per second from the idle drive that is one write per second
+into memory of a random process, the page cache or the kernel. Programs
+crashed in random places.
+
+Nothing uses the forwarded messages, so turn off all of them. Tested by
+holding the page and counting the writes in 20 s: 21 with the reset value of
+the register, 0 with bit 5 cleared, 0 with the register cleared.
+---
+ drivers/pci/controller/plda/pcie-plda.h     |  9 ++-------
+ drivers/pci/controller/plda/pcie-starfive.c | 15 ++++++++-------
+ 2 files changed, 10 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/pci/controller/plda/pcie-plda.h b/drivers/pci/controller/plda/pcie-plda.h
+index 6b8665df7..44aeaec51 100644
+--- a/drivers/pci/controller/plda/pcie-plda.h
++++ b/drivers/pci/controller/plda/pcie-plda.h
+@@ -76,7 +76,6 @@
+ #define IMSI_ADDR				0x190
+ #define ISTATUS_MSI				0x194
+ #define PMSG_SUPPORT_RX				0x3f0
+-#define  PMSG_LTR_SUPPORT			BIT(2)
+ 
+ /* PCIe Master table init defines */
+ #define ATR0_PCIE_WIN0_SRCADDR_PARAM		0x600u
+@@ -246,13 +245,9 @@ static inline void plda_pcie_set_pref_win_64bit(struct plda_pcie_rp *plda)
+ 	writel_relaxed(value, plda->bridge_addr + PCIE_WINROM);
+ }
+ 
+-static inline void plda_pcie_disable_ltr(struct plda_pcie_rp *plda)
++static inline void plda_pcie_disable_msg_forwarding(struct plda_pcie_rp *plda)
+ {
+-	u32 value;
+-
+-	value = readl_relaxed(plda->bridge_addr + PMSG_SUPPORT_RX);
+-	value &= ~PMSG_LTR_SUPPORT;
+-	writel_relaxed(value, plda->bridge_addr + PMSG_SUPPORT_RX);
++	writel_relaxed(0, plda->bridge_addr + PMSG_SUPPORT_RX);
+ }
+ 
+ static inline void plda_pcie_disable_func(struct plda_pcie_rp *plda)
+diff --git a/drivers/pci/controller/plda/pcie-starfive.c b/drivers/pci/controller/plda/pcie-starfive.c
+index 02d5aa6dc..cacf5a04c 100644
+--- a/drivers/pci/controller/plda/pcie-starfive.c
++++ b/drivers/pci/controller/plda/pcie-starfive.c
+@@ -341,14 +341,15 @@ static int starfive_pcie_host_init(struct plda_pcie_rp *plda)
+ 	plda_pcie_set_standard_class(plda);
+ 
+ 	/*
+-	 * The LTR message receiving is enabled by the register "PCIe Message
+-	 * Reception" as default, but the forward id & addr are uninitialized.
+-	 * If we do not disable LTR message forwarding here, or set a legal
+-	 * forwarding address, the kernel will get stuck.
+-	 * To workaround, disable the LTR message forwarding here before using
+-	 * this feature.
++	 * The register "PCIe Message Reception" selects the kinds of messages
++	 * that the bridge writes to memory. LTR and vendor defined messages are
++	 * on by default, and the address is 0x60000000, which is ordinary RAM.
++	 * Nobody reads them, so turn all of them off. Otherwise LTR messages
++	 * make the kernel get stuck, and devices that send Readiness
++	 * Notifications overwrite 16 bytes of somebody else's memory each time
++	 * they leave a low power state.
+ 	 */
+-	plda_pcie_disable_ltr(plda);
++	plda_pcie_disable_msg_forwarding(plda);
+ 
+ 	/*
+ 	 * Enable the prefetchable memory window 64-bit addressing in JH7110.
