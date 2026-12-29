@@ -2,5 +2,6 @@
 Type=Application
 Name=Volume down
 Name[de]=Leiser
+OnlyShowIn=LXQt;
 Exec=lxqt-qdbus volume down
 X-KDE-Shortcuts=Volume Down

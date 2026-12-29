@@ -2,5 +2,6 @@
 Type=Application
 Name=Open the menu
 Name[de]=Menü öffnen
+OnlyShowIn=LXQt;
 Exec=lxqt-qdbus openmenu
 X-KDE-Shortcuts=Alt+F1,Meta

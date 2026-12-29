@@ -1,4 +1,4 @@
-# Default session: LXQt on KWin, Wayland only; QTerminal is the terminal
+# Second session: LXQt on KWin, Wayland only; QTerminal is the terminal
 lxqt-base/lxqt-meta wayland window-manager powermanagement desktop-portal policykit filemanager screenshot sddm display-manager icons nls sudo ssh-askpass trash terminal -archiver -admin
 # notifications come from lxqt-notificationd, not from Plasma
 virtual/notification-daemon -kde -gnome

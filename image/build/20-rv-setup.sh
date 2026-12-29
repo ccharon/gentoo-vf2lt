@@ -4,7 +4,8 @@ set -e
 rm -rf /etc/portage/package.*
 cp -r /cfg/etc/portage/. /etc/portage/
 mkdir -p /etc/kernel; cp -r /cfg/etc/kernel/. /etc/kernel/  # config.d is merged into the kernel config
-mkdir -p /var/db/repos/vf2lt && cp -rT /overlay /var/db/repos/vf2lt
+mkdir -p /var/db/repos/vf2lt && rm -rf /var/db/repos/vf2lt; cp -rT /overlay /var/db/repos/vf2lt
+rm -rf /var/db/repos/schiefer-overlay; cp -rT /dl/schiefer-overlay /var/db/repos/schiefer-overlay; chown -R root:root /var/db/repos/schiefer-overlay
 eselect profile set default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
 # only for building on the PC (not part of the image)
 cat > /etc/portage/make.conf.build <<M

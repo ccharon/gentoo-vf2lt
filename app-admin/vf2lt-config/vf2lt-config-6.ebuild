@@ -24,7 +24,15 @@ src_install() {
 	newins "${FILESDIR}/sddm.conf" 50-vf2lt.conf
 	doenvd "${FILESDIR}/90vf2lt"
 
-	# LXQt on KWin is the default session
+	# Plasma is the default session, with the global theme Schiefer
+	insinto /etc/xdg
+	doins "${FILESDIR}/kdeglobals"
+	insinto /usr/lib/systemd/user/plasma-kwin_wayland.service.d
+	newins "${FILESDIR}/plasma-kwin.conf" 50-vf2lt.conf
+	# Plasma has its own Bluetooth applet; it starts autostart entries as units, LXQt does not
+	dosym /dev/null /etc/systemd/user/app-blueman@autostart.service
+
+	# LXQt on KWin is the second session
 	dobin "${FILESDIR}/vf2lt-lxqt"
 	insinto /usr/share/wayland-sessions
 	doins "${FILESDIR}/vf2lt-lxqt.desktop"
@@ -43,7 +51,7 @@ src_install() {
 	insinto /usr/share/vf2lt
 	doins "${FILESDIR}/sddm-state.conf"
 
-	# global shortcuts: on Wayland only KWin can provide them, the LXQt ones are inactive
+	# global shortcuts of the LXQt session: on Wayland only KWin can provide them, the LXQt ones are inactive
 	insinto /usr/share/kglobalaccel
 	doins "${FILESDIR}"/shortcuts/*.desktop
 
@@ -71,7 +79,7 @@ src_install() {
 	insinto /etc/skel/.config
 	doins "${FILESDIR}/kxkbrc"
 
-	systemd_dounit "${FILESDIR}/vf2lt-firstboot.service"
+	systemd_dounit "${FILESDIR}"/{vf2lt-firstboot,log-tty12}.service
 	dosbin "${FILESDIR}"/vf2lt-{grow-root,install-ssd,flash-spi}
 	keepdir /var/lib/vf2lt
 }

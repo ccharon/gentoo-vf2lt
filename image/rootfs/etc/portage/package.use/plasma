@@ -1,0 +1,10 @@
+# KDE Plasma is the default session, Wayland only
+kde-plasma/plasma-login-sessions wayland -X
+kde-plasma/plasma-workspace networkmanager screencast systemd ksysguard policykit
+kde-plasma/plasma-desktop screencast
+# no PDF, video and raw previews
+kde-apps/thumbnailers -pdf -video -raw -mobi -gettext
+# the board starts without an initramfs, so there is no Plymouth
+x11-themes/schiefer -plymouth
+# no file search, so no readers for documents and films
+kde-frameworks/kfilemetadata -pdf -epub -mobi -ffmpeg

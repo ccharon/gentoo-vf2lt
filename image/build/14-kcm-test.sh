@@ -3,7 +3,7 @@
 # (skipped with the argument "pages") open every page in a headless KWin session with LXQt as desktop. Fails on build or QML errors.
 set -e
 mkdir -p /etc/portage/repos.conf /var/db/repos/vf2lt /etc/portage/package.accept_keywords
-cp -rT /overlay /var/db/repos/vf2lt
+rm -rf /var/db/repos/vf2lt; cp -rT /overlay /var/db/repos/vf2lt
 printf '[vf2lt]\nlocation = /var/db/repos/vf2lt\nauto-sync = no\n' > /etc/portage/repos.conf/vf2lt.conf
 echo 'kde-plasma/plasma-input-kcms **' > /etc/portage/package.accept_keywords/vf2lt
 [ "$1" = pages ] || FEATURES="-sandbox -usersandbox -network-sandbox -pid-sandbox -ipc-sandbox" \

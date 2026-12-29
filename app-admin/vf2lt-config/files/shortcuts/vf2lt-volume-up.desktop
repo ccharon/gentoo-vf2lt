@@ -2,5 +2,6 @@
 Type=Application
 Name=Volume up
 Name[de]=Lauter
+OnlyShowIn=LXQt;
 Exec=lxqt-qdbus volume up
 X-KDE-Shortcuts=Volume Up

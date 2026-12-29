@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Terminal
-Name[de]=Terminal
-Exec=qterminal
-X-KDE-Shortcuts=Ctrl+Alt+T

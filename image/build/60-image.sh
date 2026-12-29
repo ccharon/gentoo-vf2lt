@@ -14,6 +14,7 @@ rm -rf $T/run/* $T/var/tmp/* $T/tmp/*; mkdir -p $T/{dev,proc,sys,run,tmp,boot,va
 for f in etc/hostname etc/fstab boot/boot.scr boot/vf2_uEnv.txt boot/EFI/BOOT/BOOTRISCV64.EFI boot/vf2lt/Image \
          boot/vf2lt/board.dtb usr/share/vf2lt/u-boot/u-boot.itb; do [ -s "$T/$f" ] || { echo "missing: $f" >&2; exit 1; }; done
 ls $T/boot/EFI/Linux/*.efi
+LEAK=$(find $T/var/db/repos -path '*/.git/*' \( -name private-terms -o -path '*/.git/logs' \)); [ -z "$LEAK" ] || { echo "data of the build host: $LEAK" >&2; exit 1; }
 getcap $T/usr/bin/kwin_wayland 2>/dev/null || true
 BOOT=$((512*1024*1024))
 # size in 4 KiB blocks as ext4 stores it; "du" would report the compressed size of the build host

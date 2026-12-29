@@ -8,7 +8,7 @@ Portage configuration and the scripts used to build the image.
 - Tested state: [docs/status.md](docs/status.md)
 - Screenshots from boot to desktop: [docs/screenshots](docs/screenshots/README.md)
 
-![LXQt desktop](docs/screenshots/7-lxqt-windows.png)
+![KDE Plasma with Schiefer](docs/screenshots/8-plasma-schiefer.png)
 
 To use it as an overlay (`/etc/portage/repos.conf/vf2lt.conf`):
 

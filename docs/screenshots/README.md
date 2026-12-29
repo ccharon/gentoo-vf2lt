@@ -33,6 +33,10 @@ serial numbers or MAC addresses), the partition ID is covered.
 
 ![SDDM login screen](5-login.png)
 
+## KDE Plasma with Schiefer (board)
+
+![Plasma desktop with the Schiefer dock](8-plasma-schiefer.png)
+
 ## LXQt on KWin (QEMU)
 
 ![LXQt desktop](6-lxqt-desktop.png)

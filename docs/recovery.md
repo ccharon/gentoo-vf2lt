@@ -37,3 +37,10 @@ changed; without the button the board starts as before.
 
 If no Linux starts either, stop at the U-Boot prompt: `sf probe`, then `sf update` with files loaded from the FAT
 partition of an SD card writes the flash as well (`spl` at 0x0, `uboot-env` at 0xf0000, `uboot` at 0x100000).
+
+## See all kernel messages while booting
+
+The command line has `loglevel=4`, so only errors reach HDMI and the serial console. For one start: press `e` in the boot
+menu and delete it. For good: remove it from `/etc/kernel/cmdline`, then as root
+
+    kernel-install add $(uname -r) /lib/modules/$(uname -r)/vmlinuz

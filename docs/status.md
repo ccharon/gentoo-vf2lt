@@ -9,7 +9,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
 | Mesa | 26.3.2 + 148 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
-| SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
+| SDDM, KDE Plasma, LXQt on KWin | 2.5 / 6.7.6 / Qt 6.12.1 | yes | LXQt only: login, desktop, shortcuts, System Settings, lock/unlock | login, desktop, lock/unlock in both sessions |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
@@ -114,6 +114,13 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: KDE Plasma with the global theme Schiefer is the default session, LXQt on KWin the second one
+  (`vf2lt-config-6`). On the board after the login, without the theme: 1.08 GB of memory in use instead of 0.79 GB with
+  LXQt, panel after 8.6 s instead of 5.5 s. Tested there with a new user: theme and panels at the first login, lock and
+  unlock in both sessions, switch from LXQt to Plasma. The kernel log no longer mixes with the boot messages
+  (`loglevel=4`). No image was built with these changes yet.
+- 2026-12-29: Images built before this day contain the `.git` directory of the build host (reflog, list of private
+  terms). Do not pass them on. `50-target.sh` now puts fresh clones into the image, `60-image.sh` checks it.
 - 2026-12-29: Kernel patch 0077: the memory pool for display and video (CMA) may lie anywhere below 4 GiB. With KASLR the
   kernel was sometimes placed in the only allowed range, then 256 of 512 MiB were left: 9 of the 41 boots before. Now
   15 of 15 boots have the full pool, in 5 of them the kernel was in the old range. Video decoder with the pool at its

@@ -11,7 +11,8 @@ if [ "$1" = init ]; then
   exit
 fi
 rm -rf /etc/portage/package.*; cp -r /cfg/etc/portage/. /etc/portage/
-mkdir -p /var/db/repos/vf2lt; cp -rT /overlay /var/db/repos/vf2lt
+mkdir -p /var/db/repos/vf2lt; rm -rf /var/db/repos/vf2lt; cp -rT /overlay /var/db/repos/vf2lt
+rm -rf /var/db/repos/schiefer-overlay; cp -rT /dl/schiefer-overlay /var/db/repos/schiefer-overlay
 ln -sfn /var/db/repos/gentoo/profiles/default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd /etc/portage/make.profile
 [ -z "$BOOTSTRAP" ] || cp /build/bootstrap-use /etc/portage/package.use/zz-bootstrap
 export FEATURES="-getbinpkg -buildpkg" EMERGE_DEFAULT_OPTS="--with-bdeps=y"

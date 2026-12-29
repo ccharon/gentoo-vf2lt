@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=File manager
-Name[de]=Dateimanager
-Exec=pcmanfm-qt
-X-KDE-Shortcuts=Meta+E

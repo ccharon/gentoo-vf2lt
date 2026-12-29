@@ -1,4 +1,12 @@
 #!/bin/sh
 # LXQt on KWin (Wayland) with the GPU workarounds of the VisionFive 2 Lite
 export ZINK_INLINE_UNIFORMS=1
-exec startlxqtwayland
+startlxqtwayland & pid=$!
+trap 'kill $pid 2>/dev/null' TERM HUP INT
+wait $pid; rc=$?
+# a signal ends wait early
+while kill -0 $pid 2>/dev/null; do wait $pid; rc=$?; done
+# set by vf2lt-activation-env; a Plasma session right after this one would take the LXQt style from it
+systemctl --user unset-environment QT_QPA_PLATFORMTHEME
+dbus-update-activation-environment QT_QPA_PLATFORMTHEME=
+exit $rc

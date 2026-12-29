@@ -6,7 +6,8 @@ set -e
 P=default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
 mkdir -p /var/db/repos/gentoo /var/db/repos/vf2lt /etc/kernel
 [ -d /var/db/repos/gentoo/sys-apps ] || tar -xf /dl/gentoo-latest.tar.xz -C /var/db/repos/gentoo --strip-components=1
-rm -rf /etc/portage/package.*; cp -r /cfg/etc/. /etc/; cp -rT /overlay /var/db/repos/vf2lt
+rm -rf /etc/portage/package.*; cp -r /cfg/etc/. /etc/; rm -rf /var/db/repos/vf2lt; cp -rT /overlay /var/db/repos/vf2lt
+rm -rf /var/db/repos/schiefer-overlay; cp -rT /dl/schiefer-overlay /var/db/repos/schiefer-overlay; chown -R root:root /var/db/repos/schiefer-overlay
 ln -sfn /var/db/repos/vf2lt/patches /etc/portage/patches
 eselect profile set $P
 
@@ -23,7 +24,7 @@ echo vf2lt > /etc/hostname
 printf '127.0.0.1 localhost vf2lt\n::1 localhost vf2lt\n' > /etc/hosts
 
 # --- boot
-echo "root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rootwait rw console=ttyS0,115200 console=tty0 earlycon=sbi video=efifb:off video=1920x1080@60" > /etc/kernel/cmdline
+echo "root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rootwait rw console=ttyS0,115200 console=tty0 loglevel=4 earlycon=sbi video=efifb:off video=1920x1080@60" > /etc/kernel/cmdline
 echo gentoo > /etc/kernel/entry-token
 : > /etc/fstab  # filled at the end: the kernel package refuses to install while a listed /boot is not mounted
 
@@ -31,6 +32,8 @@ export FEATURES="-sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbo
 EM="/xpy/usr/bin/emerge --color n --usepkgonly --binpkg-respect-use=y --with-bdeps=n --jobs=6 --backtrack=20"
 $EM --oneshot sys-kernel/installkernel sys-apps/systemd
 mkdir -p /boot/EFI/{Linux,BOOT,systemd} /boot/loader
+# plasma-desktop contains these pages and blocks the package; a target built before Plasma still has it in its world file
+/xpy/usr/bin/emerge --color n --deselect kde-plasma/plasma-input-kcms || true
 $EM --noreplace $(cat /build/world) $(grep -v u-boot-vf2lt /build/world-board)
 $EM --update --deep --newuse @world
 
@@ -54,7 +57,7 @@ id "$U" >/dev/null 2>&1 || useradd -m -u 1000 -G wheel,audio,video,render,input,
 printf 'root:gentoo\n%s:gentoo\n' "$U" | chpasswd; chage -d 0 root
 install -d -m 750 /etc/sudoers.d; printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/wheel; chmod 440 /etc/sudoers.d/wheel
 
-# --- LXQt preselected in SDDM, US keyboard for users created before the package was installed
+# --- Plasma preselected in SDDM, US keyboard for users created before the package was installed
 install -d -o sddm -g sddm -m 750 /var/lib/sddm
 install -o sddm -g sddm -m 600 /usr/share/vf2lt/sddm-state.conf /var/lib/sddm/state.conf
 sed -i "s/^User=.*/User=$U/" /var/lib/sddm/state.conf
@@ -81,6 +84,17 @@ tmpfs                                          /tmp   tmpfs nosuid,nodev,size=50
 F
 
 # --- clean up: nothing of the build host may stay in the image
+# The copied overlays carry the .git directory of the build host: reflog with a mail address, the list of private
+# terms, unreachable objects. Replace them by clones, which hold only what is committed.
+# Packages and settings come from the working tree, the overlay in the image from the last commit: they must be the same.
+export HOME=/tmp/githome; mkdir -p $HOME; git config --global safe.directory '*'
+[ -z "$(git -C /overlay status --porcelain)" ] || { echo "uncommitted changes in the overlay, commit them first" >&2; exit 1; }
+for r in "vf2lt /overlay gentoo-vf2lt" "schiefer-overlay /dl/schiefer-overlay schiefer-overlay"; do
+  set -- $r; d=/var/db/repos/$1; rm -rf "$d"
+  git clone -q --no-local --single-branch --branch main "file://$2" "$d"
+  git -C "$d" remote set-url origin "https://github.com/ccharon/$3.git"; rm -rf "$d/.git/logs"
+done
+export HOME=/root
 : > /etc/machine-id; rm -f /var/lib/dbus/machine-id /var/lib/systemd/random-seed /etc/ssh/ssh_host_*
 rm -rf /var/tmp/* /tmp/* /var/log/portage/* /root/.bash_history /etc/portage/bashrc /etc/portage/make.conf.build
 echo TARGET-OK

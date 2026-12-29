@@ -2,5 +2,6 @@
 Type=Application
 Name=Mute
 Name[de]=Stumm
+OnlyShowIn=LXQt;
 Exec=lxqt-qdbus volume mute
 X-KDE-Shortcuts=Volume Mute

@@ -2,5 +2,6 @@
 Type=Application
 Name=Run a program
 Name[de]=Programm ausführen
+OnlyShowIn=LXQt;
 Exec=lxqt-runner
 X-KDE-Shortcuts=Alt+F2

@@ -2,5 +2,6 @@
 Type=Application
 Name=Screenshot
 Name[de]=Bildschirmfoto
+OnlyShowIn=LXQt;
 Exec=screengrab
 X-KDE-Shortcuts=Print

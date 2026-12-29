@@ -1,0 +1,15 @@
+# Not enabled by default: everybody at the keyboard can read console 12 without a login.
+# Turn it on with: systemctl enable --now log-tty12
+# ForwardToConsole= of journald leaves out kernel messages, hence this unit
+[Unit]
+Description=All log messages on console 12 (Ctrl+Alt+F12)
+After=systemd-journald.service
+
+[Service]
+ExecStart=/usr/bin/journalctl --boot --follow --lines=200 --output=short-monotonic --no-hostname
+StandardOutput=tty
+TTYPath=/dev/tty12
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

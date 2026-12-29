@@ -170,13 +170,29 @@ for a new series port it with `git rebase`, not patch by patch.
 
 ## Desktop
 
-Default session: **LXQt on KWin**, Wayland only (`vf2lt-lxqt` -> `startlxqtwayland`). SDDM runs its
-greeter on KWin as well. The Plasma session is deliberately not installed, only the parts KDE
-programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras).
+Default session: **KDE Plasma** with the global theme Schiefer (`x11-themes/schiefer` from the overlay
+[schiefer-overlay](https://github.com/ccharon/schiefer-overlay)), Wayland only. **LXQt on KWin** (`vf2lt-lxqt` ->
+`startlxqtwayland`) is the second session, selectable in SDDM ("LXQt (KWin, Wayland)"; the entry of LXQt
+itself lacks the GPU workaround). SDDM runs its greeter on KWin as well.
+Left out of Plasma: X11 session, Discover, Baloo, `qtwebengine`, Plymouth.
 
+- The image build takes the theme overlay from `dl/schiefer-overlay`, a clone made on the PC beforehand. At its end
+  `50-target.sh` replaces both overlays by fresh clones: only committed files get into the image, and no reflog, private
+  terms or unreachable objects of the build host. `60-image.sh` stops if it finds a reflog or the private terms.
+- `/etc/xdg/kdeglobals` names the global theme for the first login. Users change it in System Settings.
+- `plasma-kwin_wayland.service.d/50-vf2lt.conf` sets `ZINK_INLINE_UNIFORMS=1` for KWin in Plasma, `vf2lt-lxqt` does it
+  in LXQt. A change belongs into both.
+- Entries that only make sense in LXQt need `OnlyShowIn=LXQt;`, also the shortcuts: otherwise they compete with those
+  of Plasma for the same keys. The other way round, Meta+E and Ctrl+Alt+T open Dolphin and Konsole in LXQt as well.
+- `plasma-desktop` contains the System Settings pages for mouse, touchpad and keyboard. It replaces and blocks
+  `kde-plasma/plasma-input-kcms`, which is for systems without Plasma. To add Plasma to such a system, first run
+  `emerge --deselect kde-plasma/plasma-input-kcms`.
+- `loglevel=4` in `/etc/kernel/cmdline` keeps kernel warnings out of the boot messages, on HDMI and on the serial
+  console. For debugging remove it (`docs/recovery.md`). The journal always has everything; `systemctl enable --now
+  log-tty12` shows it on Ctrl+Alt+F12, to everybody at the keyboard, without a login.
 - `package.mask/wayland-only` blocks `xorg-server` and `kwin-x11` so that they cannot creep in.
-- `package.mask/no-plasma-session` blocks `plasma-workspace` and `plasma-desktop`.
-- `kde-plasma/kscreenlocker` is a small overlay fork: the Gentoo ebuild pulls in `plasma-workspace`
+- `kde-plasma/kscreenlocker` is a small overlay fork, needed only without `plasma-workspace` (with it, the lock
+  screen is the one of Plasma): the Gentoo ebuild pulls in `plasma-workspace`
   only for the lock screen theme. The fork drops that dependency and patches the built-in fallback
   theme, which would crash otherwise. **With every KWin/Plasma bump the fork needs the same bump**;
   afterwards test locking and unlocking with `loginctl lock-session`.
@@ -194,15 +210,16 @@ programs need (Frameworks, Breeze, System Settings, KWallet, portal, kio-extras)
 - Default resolution 1920x1080 at 60 Hz: `video=` in `/etc/kernel/cmdline` for the console, `vf2lt-first-mode`
   once per user for the desktop and at every start for the SDDM greeter (`sddm.conf`). KWin ignores `video=` and matches
   `kwinoutputconfig.json` only by EDID.
-- Global shortcuts: `/usr/share/kglobalaccel/vf2lt-*.desktop` (`X-KDE-Shortcuts`). KWin ignores entries with
+- Global shortcuts of LXQt: `/usr/share/kglobalaccel/vf2lt-*.desktop` (`X-KDE-Shortcuts`). KWin ignores entries with
   `NoDisplay=true` and reads the directory only at login.
 - On Wayland the LXQt dialogs for shortcuts, pointer speed, touchpad and keyboard layout are inactive;
-  KWin handles these. The System Settings pages for mouse, touchpad and keyboard come from the overlay
-  package `kde-plasma/plasma-input-kcms`: the `plasma-desktop` source with its own `CMakeLists.txt`
+  KWin handles these. Systems without Plasma get the System Settings pages for mouse, touchpad and keyboard from the
+  overlay package `kde-plasma/plasma-input-kcms`: the `plasma-desktop` source with its own `CMakeLists.txt`
   (`files/CMakeLists-<major.minor>.txt`) that builds only these pages. **Bump it with every Plasma
   bump** and compare that file with the upstream one.
-- Secrets: KWallet for both KDE and GNOME programs. Look: Breeze for Qt and GTK (`/etc/xdg/gtk-*/settings.ini`, dconf).
-- Network: `nm-applet`; Bluetooth: `blueman` (needs a USB adapter, see hardware facts).
+- Secrets: KWallet for both KDE and GNOME programs. Look in LXQt: Breeze for Qt and GTK (`/etc/xdg/gtk-*/settings.ini`, dconf).
+- Network and Bluetooth: the applets of Plasma; in LXQt `nm-applet` and `blueman` (Bluetooth needs a USB adapter, see
+  hardware facts).
 
 ## Procedure: Plasma, SDDM, U-Boot, firmware
 
