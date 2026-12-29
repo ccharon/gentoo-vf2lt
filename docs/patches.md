@@ -35,6 +35,7 @@ latest revision.
 | 0061 | LAN: wait up to 3 s for the DMA reset | **local**, value from StarFive `e9eb75b4dc`, compiled, untested on the board | same in mainline |
 | 0062–0072 | video decoder: Wave511 (H.264, HEVC) in the `wave5` driver, DT node, fixes for power saving, seeking and the end of a video | <https://github.com/jtpsinc/jh7110-video-ubuntu-24.04>, commit `54352e372b80`, for 7.4-rc7 and tested there on a VisionFive 2 v1.3B; 0067: context adapted to 7.3 | mainline supports the JH7110 |
 | 0073 | DC8200: overlay plane for video (NV12, I420, P010 and others, scaling). KWin 6.7 uses it only with `KWIN_USE_OVERLAYS=1` | <https://github.com/jtpsinc/jh7110-smooth-video-ubuntu-24.04>, commit `e041918a0495`; ported to 7.3 | mainline has the plane |
+| 0074 | PCIe: the host bridge no longer writes received messages to RAM. An SK hynix BC901 sends one on every exit from L1, and each overwrote 16 bytes at 0x60000000 | **local**, register change tested on the board, 21 writes in 20 s before, 0 after | mainline has the fix |
 
 0043/0044 are backports; review 0042 and 0048 whenever that series is updated.
 
@@ -81,6 +82,14 @@ than 100 ms and the desktop is barely usable. The commit message of each patch e
 | 0134 | `textureSize()`, levels and layer limit of linear images: the texture state has another layout for them, the size came out halved | **local** | **yes**, Firefox showed hardware decoded video in the upper left quarter only |
 | 0135 | `texelFetch()` from combined image/samplers uses the point sampler; it returned the average of four texels with linear filtering | **local** | **yes**, wrong pictures |
 | 0136 | reads of buffer textures are limited to the buffer; the hardware only checks the 8192 texels wide image behind it | **local** | **yes** with 0132, uploads from a buffer with an odd height read one row too many: page fault, GPU context lost |
+| 0137 | adjacent vertex attributes of one binding are fetched with one DMA | **local** | performance, a triangle with 4 attributes takes 21.5 instead of 29.4 cycles |
+| 0138 | Zink keeps interleaved attributes in one binding on PowerVR | **local** | performance, needed for 0137 with OpenGL |
+| 0139 | 32 instead of 23 vertices per task if a vertex has at most 8 output words | **local** | performance |
+| 0140 | Zink compares the whole key of vertex shader variants; padding and unsupported formats were left out | **local** | **yes**, wrong attributes now and then |
+| 0141 | the last vertex DMA checks its index with a comparison instead of an extra empty DMA per vertex | **local** | performance, about 1.4 cycles per triangle |
+| 0142 | `min`/`max` that keep a number if the other operand is NaN take 1 or 2 instead of 5 instructions | **local** | performance, pixel shaders up to 28 % shorter |
+| 0143 | instructions are also paired across selects, comparisons and logic | **local** | performance, 1 to 3 % shorter shaders |
+| 0144 | vertex attributes with an instance divisor share their temporary registers in the PDS program | **local** | **yes**, a program with 8 or more of them hung in an endless loop |
 
 AYJ = <https://github.com/ayiejosh/a733-powervr-fex>, `mesa/open-driver-series`, commit `fd50d1520d11`, MIT
 license, written for the BXM-4-64 of the Allwinner A733. OPV-M = directory `mesa/patches-git9a2b374` of OPV

@@ -5,10 +5,10 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 
 | Component | Version | Built | QEMU | Board |
 |---|---|---|---|---|
-| Kernel | gentoo-kernel 7.3.11 + 73 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
+| Kernel | gentoo-kernel 7.3.11 + 74 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
-| Mesa | 26.3.2 + 136 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
+| Mesa | 26.3.2 + 144 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
@@ -59,6 +59,14 @@ GPU time of drawing 1920x1080 RGBA8, before and after Mesa patch 0131:
 | each blended layer, texture | 11.26 ms | 3.14 ms |
 | each blended layer, texture with opacity | 11.61 ms | 4.24 ms |
 
+SuperTuxKart 1.5, 640x480, lowest settings, track `abyss` with about 200,000 triangles per picture, average of two runs:
+
+| Mesa | game | pictures/s |
+|---|---|---|
+| 136 patches | 1.5 | 17.0 |
+| 144 patches | 1.5 | 24.8 |
+| 144 patches | 1.5 with two local patches, not in this repository | about 28 |
+
 ## Video
 
 Measured on the board, test videos with 30 pictures per second (4K: 24):
@@ -107,6 +115,14 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: Random memory corruption found, kernel patch 0074. The PCIe bridge wrote a message of the NVMe drive to RAM
+  at 0x60000000 on every exit of the link from L1, 16 bytes each time. Found through two crashes of SuperTuxKart whose
+  memory showed the same 16 bytes at the start of a page. One read per second from the idle drive gave 42 and 40 writes
+  in 40 s, none with L1 off. The register change was tested on the running system; the kernel with the patch has not
+  been booted yet. Workaround for older kernels: write 0 to `/sys/bus/pci/devices/0001:01:00.0/link/l1_aspm`.
+- 2026-12-29: Vertex work of the GPU, Mesa patches 0137 to 0144. SuperTuxKart 24.8 instead of 17.0 pictures/s. Checked:
+  4096 results of `min`/`max` with NaN, infinity and signed zero, 200 random vertex layouts, indices behind the end of
+  the buffers, frames of the game; glmark2 395 instead of 391 points.
 - 2026-12-29: GPU resets while Firefox plays video, Mesa patch 0136. Uploads from a pixel buffer with an odd height read
   one row behind the buffer. Patch 0132 made that likely, as large buffers take this way since then. On the board
   1850x257 and 1850x259 RGBA8 faulted every time and don't any more, pictures compared. The check makes a 1920x1080
