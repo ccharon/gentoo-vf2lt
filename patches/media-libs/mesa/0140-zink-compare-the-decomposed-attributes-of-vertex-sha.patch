@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 02:57:54 +0100
+Subject: [PATCH 140/142] zink: compare the decomposed attributes of vertex
+ shader keys
+
+A vertex shader variant is looked up by the first key->size bytes of its
+key. The size was computed without the padding between the flags and the masks
+of decomposed attributes, so that the masks were not compared, or only in
+part. Drawing with the same program and other vertex formats then used a
+variant that splits the wrong attributes, which reads undefined registers.
+
+Only drivers without optimal_keys that lack three component vertex formats
+are affected. Found with random vertex layouts on PowerVR.
+---
+ src/gallium/drivers/zink/zink_context.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index 0aeb1a335b7..d2adab33014 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -1501,7 +1501,6 @@ zink_bind_vertex_elements_state(struct pipe_context *pctx,
+           ctx->element_state->decomposed_attrs_without_w != decomposed_attrs_without_w) {
+          unsigned size = MAX2(ctx->element_state->decomposed_attrs_size, ctx->element_state->decomposed_attrs_without_w_size);
+          struct zink_shader_key *key = (struct zink_shader_key *)zink_set_vs_key(ctx);
+-         key->size -= 2 * key->key.vs.size;
+          switch (size) {
+          case 1:
+             key->key.vs.u8.decomposed_attrs = ctx->element_state->decomposed_attrs;
+@@ -1518,7 +1517,8 @@ zink_bind_vertex_elements_state(struct pipe_context *pctx,
+          default: break;
+          }
+          key->key.vs.size = size;
+-         key->size += 2 * size;
++         /* variants are compared by the first key->size bytes: include the masks and the padding before them */
++         key->size = size ? offsetof(struct zink_vs_key, u8) + 2 * size : sizeof(struct zink_vs_key_base);
+       }
+    } else {
+      state->element_state = NULL;

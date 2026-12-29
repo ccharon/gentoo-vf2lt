@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 04:58:15 +0100
+Subject: [PATCH] pco: pair instructions across selects and logic operations
+
+An instruction may move up into the free second phase of an earlier group if
+everything between them only works on registers. The list of such operations
+left out selects, comparisons, logic, shifts and immediates.
+
+SuperTuxKart: fragment shaders of 462, 393 and 119 groups get 450, 386 and
+117.
+---
+ src/imagination/pco/pco_group_instrs.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/src/imagination/pco/pco_group_instrs.c b/src/imagination/pco/pco_group_instrs.c
+index 9631aa06758..83ec5031ce8 100644
+--- a/src/imagination/pco/pco_group_instrs.c
++++ b/src/imagination/pco/pco_group_instrs.c
+@@ -270,6 +270,17 @@ static bool is_plain_alu_op(pco_instr *instr)
+    case PCO_OP_MIN:
+    case PCO_OP_MAX:
+    case PCO_OP_PSEL_TRIG:
++   case PCO_OP_BCSEL:
++   case PCO_OP_CSEL:
++   case PCO_OP_NANSEL:
++   case PCO_OP_SCMP:
++   case PCO_OP_BCMP:
++   case PCO_OP_FSIGN:
++   case PCO_OP_FCEIL:
++   case PCO_OP_COPYSIGN:
++   case PCO_OP_MOVI32:
++   case PCO_OP_LOGICAL:
++   case PCO_OP_SHIFT:
+       return pco_instr_has_default_exec(instr);
+    default:
+       return false;

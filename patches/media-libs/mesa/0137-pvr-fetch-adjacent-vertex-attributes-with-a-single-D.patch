@@ -1,0 +1,225 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 02:29:34 +0100
+Subject: [PATCH 137/142] pvr: fetch adjacent vertex attributes with a single
+ DMA
+
+The vertex data is loaded by a PDS program with one DMA per attribute, and
+the time per vertex mostly depends on the number of these DMAs. Allocate the
+vertex input registers in the order of the attributes in memory and combine
+the DMAs of attributes that are next to each other.
+
+Combined attributes are one unit for the bounds check. Without
+robustBufferAccess2 (not supported here) all attributes of a binding may be
+treated as out of bounds if one of them is. In that case they read zeros.
+
+BXE-4-32, 480k small triangles, 8 vec4 attributes in one buffer: 26.6
+instead of 42.0 cycles per triangle, 15.5 instead of 31.0 if they are culled.
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 104 +++++++++++++++++++--
+ src/imagination/vulkan/pvr_robustness.c    |  14 +++
+ src/imagination/vulkan/pvr_robustness.h    |   4 +
+ 3 files changed, 112 insertions(+), 10 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index cc89003a21c..c9916f9977e 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -1519,6 +1519,61 @@ static void pvr_fragment_state_save(struct pvr_graphics_pipeline *gfx_pipeline,
+    fragment_state->stage_state.pds_temps_count = ~0;
+ }
+ 
++/* Fetches attributes that are next to each other, in memory as well as in the
++ * vertex input registers, with a single DMA. The time per vertex mostly
++ * depends on the number of DMAs, hardly on their size.
++ *
++ * For the bounds check this turns the attributes into a single one. That is
++ * allowed without robustBufferAccess2: if one attribute is out of bounds, all
++ * attributes that use the same binding are considered out of bounds.
++ */
++static uint32_t pvr_merge_vertex_dmas(struct pvr_pds_vertex_dma *const dmas,
++                                      const uint32_t count)
++{
++   uint32_t merged_count = 0;
++
++   /* Sort by destination. */
++   for (uint32_t i = 1; i < count; i++) {
++      const struct pvr_pds_vertex_dma dma = dmas[i];
++      uint32_t pos;
++
++      for (pos = i; pos > 0 && dmas[pos - 1].destination > dma.destination;
++           pos--) {
++         dmas[pos] = dmas[pos - 1];
++      }
++
++      dmas[pos] = dma;
++   }
++
++   for (uint32_t i = 0; i < count; i++) {
++      const struct pvr_pds_vertex_dma dma = dmas[i];
++
++      if (merged_count) {
++         struct pvr_pds_vertex_dma *const prev = &dmas[merged_count - 1];
++         const uint32_t prev_size = PVR_DW_TO_BYTES(prev->size_in_dwords);
++
++         if (dma.binding_index == prev->binding_index &&
++             dma.offset == prev->offset + prev_size &&
++             dma.destination == prev->destination + prev->size_in_dwords &&
++             prev_size + PVR_DW_TO_BYTES(dma.size_in_dwords) <=
++                PVR_ROBUSTNESS_BUFFER_ZEROS_SIZE) {
++            assert(dma.stride == prev->stride && dma.flags == prev->flags &&
++                   dma.divisor == prev->divisor);
++
++            prev->size_in_dwords += dma.size_in_dwords;
++            prev->attrib_size_in_bytes = prev_size + dma.attrib_size_in_bytes;
++            prev->robustness_buffer_offset =
++               pvr_get_robustness_buffer_zeros_offset();
++            continue;
++         }
++      }
++
++      dmas[merged_count++] = dma;
++   }
++
++   return merged_count;
++}
++
+ static void pvr_graphics_pipeline_setup_vertex_dma(
+    struct pvr_graphics_pipeline *gfx_pipeline,
+    const VkPipelineVertexInputStateCreateInfo *const vertex_input_state,
+@@ -1582,13 +1637,6 @@ static void pvr_graphics_pipeline_setup_vertex_dma(
+        * section.
+        */
+ 
+-      /* TODO: Right now we're setting up a DMA per attribute. In a case where
+-       * there are multiple attributes packed into a single binding with
+-       * adjacent locations we'd still be DMAing them separately. This is not
+-       * great so the DMA setup should be smarter and could do with some
+-       * optimization.
+-       */
+-
+       *dma_desc = (struct pvr_pds_vertex_dma){ 0 };
+ 
+       /* In relation to the Vulkan spec. 22.4. Vertex Input Address Calculation
+@@ -1638,6 +1686,8 @@ static void pvr_graphics_pipeline_setup_vertex_dma(
+ 
+       ++*dma_count;
+    }
++
++   *dma_count = pvr_merge_vertex_dmas(dma_descriptions, *dma_count);
+ }
+ 
+ struct pvr_fs_input_info {
+@@ -1957,11 +2007,45 @@ static void pvr_init_vs_attribs(
+    }
+ }
+ 
+-static void pvr_alloc_vs_attribs(pco_data *data, nir_shader *nir)
++/* Allocates the vertex input registers in the order of the attributes in
++ * memory, so that neighbours can be fetched with a single DMA, see
++ * pvr_graphics_pipeline_setup_vertex_dma().
++ */
++static void pvr_alloc_vs_attribs(
++   pco_data *data,
++   nir_shader *nir,
++   const VkPipelineVertexInputStateCreateInfo *const vertex_input_state)
+ {
++   struct {
++      nir_variable *var;
++      uint64_t key;
++   } vars[VERT_ATTRIB_MAX];
++   unsigned count = 0;
++
+    nir_foreach_shader_in_variable (var, nir) {
+-      allocate_var(data->vs.attribs, &data->common.vtxins, var, 1);
++      uint64_t key = UINT64_MAX;
++      unsigned pos;
++
++      for (uint32_t u = 0;
++           u < vertex_input_state->vertexAttributeDescriptionCount;
++           ++u) {
++         const VkVertexInputAttributeDescription *attrib =
++            &vertex_input_state->pVertexAttributeDescriptions[u];
++
++         if (attrib->location + VERT_ATTRIB_GENERIC0 == var->data.location)
++            key = ((uint64_t)attrib->binding << 32) | attrib->offset;
++      }
++
++      assert(count < ARRAY_SIZE(vars));
++      for (pos = count++; pos > 0 && vars[pos - 1].key > key; --pos)
++         vars[pos] = vars[pos - 1];
++
++      vars[pos].var = var;
++      vars[pos].key = key;
+    }
++
++   for (unsigned u = 0; u < count; ++u)
++      allocate_var(data->vs.attribs, &data->common.vtxins, vars[u].var, 1);
+ }
+ 
+ static void pvr_alloc_vs_varyings(pco_data *data, nir_shader *nir)
+@@ -2975,7 +3059,7 @@ static void pvr_postprocess_shader_data(pco_data *data,
+    switch (nir->info.stage) {
+    case MESA_SHADER_VERTEX: {
+       pvr_alloc_vs_sysvals(data, nir);
+-      pvr_alloc_vs_attribs(data, nir);
++      pvr_alloc_vs_attribs(data, nir, pGraphicsCreateInfo->pVertexInputState);
+       pvr_alloc_vs_varyings(data, nir);
+       break;
+    }
+diff --git a/src/imagination/vulkan/pvr_robustness.c b/src/imagination/vulkan/pvr_robustness.c
+index edfd66217ce..7a1f4f5aa3f 100644
+--- a/src/imagination/vulkan/pvr_robustness.c
++++ b/src/imagination/vulkan/pvr_robustness.c
+@@ -53,6 +53,7 @@ enum pvr_robustness_buffer_format {
+ 
+ /* Offsets in bytes of the [0, 0, 0, 1] vectors within the robustness buffer */
+ static uint16_t robustness_buffer_offsets[PVR_ROBUSTNESS_BUFFER_FORMAT_COUNT];
++static uint16_t robustness_buffer_zeros_offset;
+ 
+ VkResult pvr_init_robustness_buffer(struct pvr_device *device)
+ {
+@@ -124,6 +125,10 @@ VkResult pvr_init_robustness_buffer(struct pvr_device *device)
+       offset;
+    offset = ROBUSTNESS_BUFFER_OFFSET_ALIGN16(offset, 2);
+ 
++   robustness_buffer_zeros_offset = offset;
++   offset = ROBUSTNESS_BUFFER_OFFSET_ALIGN16(offset,
++                                             PVR_ROBUSTNESS_BUFFER_ZEROS_SIZE);
++
+ #undef ROBUSTNESS_BUFFER_OFFSET_ALIGN16
+ 
+    result = pvr_bo_alloc(device,
+@@ -137,6 +142,10 @@ VkResult pvr_init_robustness_buffer(struct pvr_device *device)
+ 
+    robustness_buffer_map = device->robustness_buffer->bo->map;
+ 
++   memset(robustness_buffer_map + robustness_buffer_zeros_offset,
++          0,
++          PVR_ROBUSTNESS_BUFFER_ZEROS_SIZE);
++
+ #define ROBUSTNESS_BUFFER_RGBA(format, type, zero, one)                     \
+    do {                                                                     \
+       type *const buffer =                                                  \
+@@ -349,3 +358,8 @@ uint16_t pvr_get_robustness_buffer_format_offset(VkFormat format)
+       return robustness_buffer_offsets[PVR_ROBUSTNESS_BUFFER_FORMAT_UINT64];
+    }
+ }
++
++uint16_t pvr_get_robustness_buffer_zeros_offset(void)
++{
++   return robustness_buffer_zeros_offset;
++}
+diff --git a/src/imagination/vulkan/pvr_robustness.h b/src/imagination/vulkan/pvr_robustness.h
+index cd98da6665a..5b1c1412eea 100644
+--- a/src/imagination/vulkan/pvr_robustness.h
++++ b/src/imagination/vulkan/pvr_robustness.h
+@@ -34,4 +34,8 @@ void pvr_robustness_buffer_finish(struct pvr_device *device);
+ 
+ uint16_t pvr_get_robustness_buffer_format_offset(VkFormat format);
+ 
++/* Zeros for fetches that cover several vertex attributes, in bytes. */
++#define PVR_ROBUSTNESS_BUFFER_ZEROS_SIZE 240U
++uint16_t pvr_get_robustness_buffer_zeros_offset(void);
++
+ #endif /* PVR_ROBUSTNESS_H */

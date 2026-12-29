@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 02:29:34 +0100
+Subject: [PATCH 138/142] zink: keep interleaved vertex attributes in one
+ binding on PowerVR
+
+The fast path for vertex arrays creates a binding per attribute, so that the
+Vulkan driver cannot see that they are next to each other in memory and has
+to load them one by one. iris on old hardware and d3d12 on AMD avoid the fast
+path as well.
+
+SuperTuxKart (abyss, 640x480, 4 karts) on a BXE-4-32: 22 instead of 17.5
+frames per second.
+---
+ src/gallium/drivers/zink/zink_screen.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index d05df40e6eb..87cf1f83449 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -1175,6 +1175,13 @@ zink_init_screen_caps(struct zink_screen *screen)
+    caps->max_varyings =
+       MIN2(screen->info.props.limits.maxVertexOutputComponents / 4 / 2, 16);
+ 
++   /* The fast path creates a vertex binding for each attribute. PowerVR fetches
++    * the interleaved attributes of one binding much faster than those of
++    * several bindings, this outweighs the additional CPU time.
++    */
++   if (zink_driverid(screen) == VK_DRIVER_ID_IMAGINATION_OPEN_SOURCE_MESA)
++      caps->allow_dynamic_vao_fastpath = false;
++
+    /* On drivers that report a maxVertexOutputComponents value of 64 the
+     * streamout reservation can lead to the max_varyings falling below the spec
+     * required minimum value. However on specific drivers as long as the

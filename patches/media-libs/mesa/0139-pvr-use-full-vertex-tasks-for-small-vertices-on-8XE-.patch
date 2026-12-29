@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 02:29:34 +0100
+Subject: [PATCH 139/142] pvr: use full vertex tasks for small vertices on 8XE
+ class GPUs
+
+Up to 8 dwords of vertex shader outputs, 32 instead of 16 vertices per task
+save 6 to 9 % of the geometry time. Larger outputs do not benefit: glmark2
+shading=phong with 11 dwords gets 9 % slower.
+
+To stay within the space for vertices that the other sizes use, reduce the
+CAM to 24 entries. That makes no measurable difference.
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 0cddc5fc7b5..9fba6a8556f 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -9673,8 +9673,12 @@ void pvr_arch_calculate_vertex_cam_size(const struct pvr_device_info *dev_info,
+        vdm_cam_size < 96U) {
+       /* Comparisons are based on size including scratch per vertex vector. */
+       if (uvs_vertex_vector_size_in_dwords < (14U * 4U)) {
+-         *cam_size_out = MIN2(31U, vdm_cam_size - 1U);
+-         *vs_max_instances_out = 16U;
++         /* Full tasks of 32 vertices (0 means 32) make better use of the USC.
++          * The smaller CAM keeps the space for the vertices of the CAM and of
++          * a task within what the other sizes need.
++          */
++         *cam_size_out = MIN2(23U, vdm_cam_size - 1U);
++         *vs_max_instances_out = 0U;
+       } else if (uvs_vertex_vector_size_in_dwords < (20U * 4U)) {
+          *cam_size_out = 15U;
+          *vs_max_instances_out = 16U;

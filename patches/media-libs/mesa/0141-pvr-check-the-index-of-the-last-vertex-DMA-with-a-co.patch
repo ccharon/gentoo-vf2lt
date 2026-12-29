@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 03:12:47 +0100
+Subject: [PATCH 141/142] pvr: check the index of the last vertex DMA with a
+ comparison
+
+With robustBufferAccess the DDMADTs of the vertex fetch program may not be
+marked as last, because another DMA has to follow if one is out of bounds. The
+program thus ended with an additional empty DMA for every vertex, which costs as
+much as fetching an attribute.
+
+If the last write of the program is a vertex DMA, compare its index with
+the maximum one and use the first element if it is larger, like it is done on
+GPUs without DDMADT. The DMA is then always in bounds and can be the last.
+
+BXE-4-32, cycles per triangle in a grid: 4 attributes and 4 varyings from
+21.5 to 20.1 (without any checks: 20.2), culled 9.3 to 8.0.
+---
+ src/imagination/vulkan/pds/pvr_pipeline_pds.c | 173 +++++++++++-------
+ 1 file changed, 105 insertions(+), 68 deletions(-)
+
+diff --git a/src/imagination/vulkan/pds/pvr_pipeline_pds.c b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+index a426901a73a..ada7130e204 100644
+--- a/src/imagination/vulkan/pds/pvr_pipeline_pds.c
++++ b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+@@ -671,11 +671,26 @@ void pvr_pds_generate_vertex_primary_program(
+ 
+    total_dma_count += doutw_count;
+ 
++   /* A DDMADT can't be the last DMA of the program, see below. If no DOUTW
++    * follows, check the index of the last DMA with a comparison and use a DDMAD.
++    * This is cheaper than an additional empty DMA for each vertex.
++    */
++   const bool clamp_last_index = use_robust_vertex_fetch && ddmad_count > 0 &&
++                                 doutw_count == 0 &&
++                                 PVR_HAS_FEATURE(dev_info, pds_ddmadt);
++
+    if (use_robust_vertex_fetch) {
+       pvr_debug_pds_note("RobustBufferVertexFetch Initialization");
+ 
+       if (PVR_HAS_FEATURE(dev_info, pds_ddmadt)) {
+-         zero_temp = pvr_get_temps(&temp_usage, RESERVE_32BIT, "zero_temp");
++         if (clamp_last_index) {
++            /* The zero is also the upper half of the index to compare. */
++            current_index_temp =
++               pvr_get_temps(&temp_usage, RESERVE_64BIT, "uCurrentIndex");
++            zero_temp = current_index_temp + 1;
++         } else {
++            zero_temp = pvr_get_temps(&temp_usage, RESERVE_32BIT, "zero_temp");
++         }
+ 
+          /* Load 0 into instance_ID_temp. */
+          PVR_PDS_MODE_TOGGLE(code,
+@@ -741,7 +756,8 @@ void pvr_pds_generate_vertex_primary_program(
+          instruction,
+          pvr_pds_inst_encode_bra(PVR_ROGUE_PDSINST_PREDICATE_KEEP, /* SRCC */
+                                  0, /* Neg */
+-                                 PVR_HAS_FEATURE(dev_info, pds_ddmadt)
++                                 PVR_HAS_FEATURE(dev_info, pds_ddmadt) &&
++                                       !(clamp_last_index && ddmad_count == 1)
+                                     ? PVR_ROGUE_PDSINST_PREDICATE_OOB
+                                     : PVR_ROGUE_PDSINST_PREDICATE_P0, /* SETC */
+                                  1 /* Addr */
+@@ -757,6 +773,7 @@ void pvr_pds_generate_vertex_primary_program(
+       const struct pvr_pds_vertex_dma *vertex_dma =
+          &input_program->dma_list[dma];
+       bool last_dma = (++running_dma_count == total_dma_count);
++      const bool clamp_index = clamp_last_index && last_dma;
+ 
+       pvr_debug_pds_note("Vertex Attribute DMA %d (last=%d)", dma, last_dma);
+ 
+@@ -1039,7 +1056,8 @@ void pvr_pds_generate_vertex_primary_program(
+        * would need to do another doutd after an OOB DDMADT to provide the 'in
+        * bounds' data the DDMADT can't be set as LAST.
+        *
+-       * This requires us to include a final dummy DDMAD.LAST instruction.
++       * If the last DMA is a DDMAD its index is clamped with a comparison
++       * instead, so that a normal DDMAD with LAST can be used.
+        *
+        * Pseudocode taken from SeriesXE2017.PDS Instruction Controller
+        * Specification.doc
+@@ -1072,7 +1090,7 @@ void pvr_pds_generate_vertex_primary_program(
+        */
+ 
+       if (last_dma && (!PVR_HAS_FEATURE(dev_info, pds_ddmadt) ||
+-                       !use_robust_vertex_fetch)) {
++                       !use_robust_vertex_fetch || clamp_index)) {
+          pvr_debug_pds_note("LAST DDMAD");
+          control_word |= PVR_ROGUE_PDSINST_DDMAD_FIELDS_SRC3_LAST_EN;
+       }
+@@ -1091,7 +1109,88 @@ void pvr_pds_generate_vertex_primary_program(
+           * performing out-of-bounds tests on the DMA.
+           */
+ 
+-         if (use_robust_vertex_fetch) {
++         if (clamp_index) {
++            struct pvr_const_map_entry_vertex_attribute_max_index
++               *max_index_entry;
++            const uint32_t max_index_const =
++               pvr_find_constant(const_usage, RESERVE_64BIT, "uMaxIndex");
++
++            max_index_entry =
++               pvr_prepare_next_pds_const_map_entry(&entry_write_state,
++                                                    sizeof(*max_index_entry));
++            max_index_entry->const_offset = max_index_const;
++            max_index_entry->type =
++               PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTRIBUTE_MAX_INDEX;
++            max_index_entry->binding_index = vertex_dma->binding_index;
++            max_index_entry->offset = vertex_dma->offset;
++            max_index_entry->stride = vertex_dma->stride;
++            max_index_entry->size_in_dwords = vertex_dma->size_in_dwords;
++            max_index_entry->attrib_size_in_bytes =
++               vertex_dma->attrib_size_in_bytes;
++
++            literal_entry =
++               pvr_prepare_next_pds_const_map_entry(&entry_write_state,
++                                                    sizeof(*literal_entry));
++            literal_entry->type = PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32;
++            literal_entry->const_offset = max_index_const + 1;
++            literal_entry->literal_value = 0;
++
++            /* No test in the DDMAD. */
++            literal_entry =
++               pvr_prepare_next_pds_const_map_entry(&entry_write_state,
++                                                    sizeof(*literal_entry));
++            literal_entry->type = PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32;
++            literal_entry->const_offset = const_base + 7;
++            literal_entry->literal_value = 0;
++
++            if (ddmad_count > 1) {
++               /* The DDMADTs before used the out of bounds predicate. */
++               PVR_PDS_MODE_TOGGLE(
++                  code,
++                  instruction,
++                  pvr_pds_inst_encode_bra(
++                     PVR_ROGUE_PDSINST_PREDICATE_KEEP, /* SRCC */
++                     0, /* Neg */
++                     PVR_ROGUE_PDSINST_PREDICATE_P0, /* SETC */
++                     1 /* Addr */
++                     ));
++            }
++
++            PVR_PDS_MODE_TOGGLE(
++               code,
++               instruction,
++               pvr_pds_inst_encode_sftlp32(
++                  1, /* IM */
++                  0, /* cc */
++                  PVR_ROGUE_PDSINST_LOP_NONE, /* LOP */
++                  index, /* SRC0 (REGS32T) */
++                  0, /* SRC1 (REGS32) */
++                  0, /* SRC2 (REG32TP) */
++                  R32TP_T(current_index_temp) /* DST (REG32TP) */
++                  ));
++
++            PVR_PDS_MODE_TOGGLE(
++               code,
++               instruction,
++               pvr_pds_inst_encode_cmp(
++                  0, /* cc enable */
++                  PVR_ROGUE_PDSINST_COP_GT, /* Operation */
++                  R64TP_T(current_index_temp >> 1), /* SRC0 (REGS64TP) */
++                  R64_C(max_index_const >> 1) /* SRC1 (REGS64) */
++                  ));
++
++            /* Out of bounds: use the first element. */
++            PVR_PDS_MODE_TOGGLE(code,
++                                instruction,
++                                pvr_pds_inst_encode_limm(
++                                   1, /* cc */
++                                   current_index_temp, /* SRC1 */
++                                   0, /* SRC0 */
++                                   0 /* GR */
++                                   ));
++
++            index = current_index_temp;
++         } else if (use_robust_vertex_fetch) {
+             struct pvr_pds_const_map_entry_vertex_attr_ddmadt_oob_buffer_size
+                *oob_buffer_size;
+             oob_buffer_size =
+@@ -1130,7 +1229,7 @@ void pvr_pds_generate_vertex_primary_program(
+                                                                     */
+                                       ));
+ 
+-         if (use_robust_vertex_fetch) {
++         if (use_robust_vertex_fetch && !clamp_index) {
+             /* If not out of bounds, skip next DDMAD instructions. */
+             PVR_PDS_MODE_TOGGLE(code,
+                                 instruction,
+@@ -1146,68 +1245,6 @@ void pvr_pds_generate_vertex_primary_program(
+                                                                  * (REGS64C)
+                                                                  */
+                                    ));
+-
+-            /* Now the driver must have a dummy DDMAD marked as last. */
+-            if (last_dma) {
+-               uint32_t dummy_dma_const = pvr_find_constant(const_usage,
+-                                                            RESERVE_64BIT,
+-                                                            "uDummyDMAConst");
+-               uint32_t zero_const =
+-                  pvr_find_constant(const_usage, RESERVE_64BIT, "uZeroConst");
+-
+-               literal_entry =
+-                  pvr_prepare_next_pds_const_map_entry(&entry_write_state,
+-                                                       sizeof(*literal_entry));
+-               literal_entry->type = PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32;
+-               literal_entry->const_offset = zero_const;
+-               literal_entry->literal_value = 0;
+-
+-               literal_entry =
+-                  pvr_prepare_next_pds_const_map_entry(&entry_write_state,
+-                                                       sizeof(*literal_entry));
+-               literal_entry->type = PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32;
+-               literal_entry->const_offset = zero_const + 1;
+-               literal_entry->literal_value = 0;
+-
+-               literal_entry =
+-                  pvr_prepare_next_pds_const_map_entry(&entry_write_state,
+-                                                       sizeof(*literal_entry));
+-               literal_entry->type = PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32;
+-               literal_entry->const_offset = dummy_dma_const;
+-               literal_entry->literal_value = 0;
+-
+-               literal_entry->literal_value |=
+-                  0 << PVR_ROGUE_PDSINST_DDMAD_FIELDS_SRC3_BSIZE_SHIFT;
+-               literal_entry->literal_value |=
+-                  (PVR_ROGUE_PDSINST_DDMAD_FIELDS_SRC3_DEST_UNIFIED_STORE |
+-                   PVR_ROGUE_PDSINST_DDMAD_FIELDS_SRC3_CMODE_CACHED);
+-               literal_entry->literal_value |=
+-                  PVR_ROGUE_PDSINST_DDMAD_FIELDS_SRC3_LAST_EN;
+-
+-               literal_entry =
+-                  pvr_prepare_next_pds_const_map_entry(&entry_write_state,
+-                                                       sizeof(*literal_entry));
+-               literal_entry->type = PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32;
+-               literal_entry->const_offset = dummy_dma_const + 1;
+-               literal_entry->literal_value = 0;
+-
+-               PVR_PDS_MODE_TOGGLE(code,
+-                                   instruction,
+-                                   pvr_pds_inst_encode_ddmad(
+-                                      0, /* cc */
+-                                      0, /* END */
+-                                      R32_C(zero_const), /* SRC0 (REGS32)
+-                                                          */
+-                                      R32_T(zero_temp), /* SRC1 (REGS32T)
+-                                                         */
+-                                      R64_C((dummy_dma_const) >> 1), /* SRC2
+-                                                                        (REGS64)
+-                                                                     */
+-                                      R64_C((dummy_dma_const) >> 1) /* SRC3
+-                                                                       (REGS64C)
+-                                                                    */
+-                                      ));
+-            }
+          }
+       } else {
+          if (use_robust_vertex_fetch) {

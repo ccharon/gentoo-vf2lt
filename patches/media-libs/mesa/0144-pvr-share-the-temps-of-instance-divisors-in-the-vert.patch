@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 05:31:01 +0100
+Subject: [PATCH] pvr: share the temps of instance divisors in the vertex PDS
+ program
+
+Every vertex DMA with a divisor above 1 took 4 new temps for the division and
+never gave them back. There are 32, so the eighth DMA found none. In a release
+build the search then never ends, as the code after it is marked unreachable.
+
+Use the same temps for all DMAs, and keep the result if the next one has the
+same divisor.
+---
+ src/imagination/vulkan/pds/pvr_pipeline_pds.c | 26 ++++++++++++++-----
+ 1 file changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/src/imagination/vulkan/pds/pvr_pipeline_pds.c b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+index ada7130e204..caceb61ca56 100644
+--- a/src/imagination/vulkan/pds/pvr_pipeline_pds.c
++++ b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+@@ -764,6 +764,11 @@ void pvr_pds_generate_vertex_primary_program(
+                                  ));
+    }
+ 
++   /* Shared by all DMAs with a divisor, there aren't enough temps for more. */
++   uint32_t adjusted_instance_ID_temp = PVR_INVALID_TEMP;
++   uint32_t MADD_temp = PVR_INVALID_TEMP;
++   uint32_t MADD_temp_divisor = 0; /* The divisor MADD_temp was made with. */
++
+    for (uint32_t dma = 0; dma < input_program->dma_count; dma++) {
+       struct pvr_const_map_entry_vertex_attribute_stride *stride_entry;
+       uint32_t const_base = dma * PVR_PDS_DDMAD_NUM_CONSTS;
+@@ -785,13 +790,20 @@ void pvr_pds_generate_vertex_primary_program(
+          /* 4    - madd 0 - needs to be 64-bit aligned
+           * 5    - madd 1
+           */
+-         if (vertex_dma->divisor > 1) {
+-            const uint32_t adjusted_instance_ID_temp =
+-               pvr_get_temps(&temp_usage,
+-                             RESERVE_64BIT,
+-                             "adjusted_instance_ID_temp");
+-            const uint32_t MADD_temp =
+-               pvr_get_temps(&temp_usage, RESERVE_64BIT, "MADD_temp");
++         if (vertex_dma->divisor > 1 &&
++             vertex_dma->divisor == MADD_temp_divisor) {
++            pvr_debug_pds_note("DMA Vertex Index still is in 'MADD_temp'");
++            index = MADD_temp;
++         } else if (vertex_dma->divisor > 1) {
++            if (MADD_temp == PVR_INVALID_TEMP) {
++               adjusted_instance_ID_temp =
++                  pvr_get_temps(&temp_usage,
++                                RESERVE_64BIT,
++                                "adjusted_instance_ID_temp");
++               MADD_temp =
++                  pvr_get_temps(&temp_usage, RESERVE_64BIT, "MADD_temp");
++            }
++            MADD_temp_divisor = vertex_dma->divisor;
+ 
+             /* 1. Remove base instance value from temp 1 to get instance id
+              * 2. Divide the instance id by the divisor - Iout = (Iin *
