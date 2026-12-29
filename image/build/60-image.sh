@@ -1,14 +1,14 @@
 #!/bin/bash
 # amd64 container (as root, needs CAP_SYS_ADMIN for a bind mount): turn the target tree /target into a bootable GPT image /out/$1
-# The tree comes as a tar stream on stdin (docker export vf2lt-target), see make-image.sh.
+# The tree comes as a tar stream on stdin (docker export), see make-image.sh.
 set -e
 . /ids; I=/out/$1; T=/target; rm -f "$I"; mkdir -p $T
 tar -xpf - -C $T --xattrs --xattrs-include='*' --numeric-owner --exclude=dev/* \
   --exclude=xpy --exclude=ids --exclude=build --exclude=cfg --exclude=dl --exclude=overlay \
   --exclude=.dockerenv --exclude=usr/bin/qemu-riscv64 --exclude='pre.sh' --exclude='p2.sh' --exclude='plan.log'
 # Docker mounts its own versions of these three files over the real ones
-echo vf2lt > $T/etc/hostname
-printf '127.0.0.1 localhost vf2lt\n::1 localhost vf2lt\n' > $T/etc/hosts
+H=${VF2LT_HOST:-vf2lt}; echo "$H" > $T/etc/hostname
+printf '127.0.0.1 localhost %s\n::1 localhost %s\n' "$H" "$H" > $T/etc/hosts
 rm -f $T/etc/resolv.conf; : > $T/etc/resolv.conf
 rm -rf $T/run/* $T/var/tmp/* $T/tmp/*; mkdir -p $T/{dev,proc,sys,run,tmp,boot,var/tmp}; chmod 1777 $T/tmp $T/var/tmp
 for f in etc/hostname etc/fstab boot/boot.scr boot/vf2_uEnv.txt boot/EFI/BOOT/BOOTRISCV64.EFI boot/vf2lt/Image \

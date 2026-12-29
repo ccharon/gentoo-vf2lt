@@ -3,7 +3,7 @@
 
 EAPI=8
 
-DESCRIPTION="Boot glue for Gentoo on the VisionFive 2 Lite (U-Boot script, kernel-install hooks)"
+DESCRIPTION="Boot glue for Gentoo on the VisionFive 2 (Lite) (U-Boot script, kernel-install hooks)"
 HOMEPAGE="https://wiki.gentoo.org/wiki/StarFive_VisionFive_2"
 S="${WORKDIR}"
 LICENSE="GPL-2"

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Fresh riscv64 container: install the target system from the binary packages and configure it.
-# Needs /etc/vf2lt-ids with ROOT_PARTUUID and BOOT_PARTUUID.
+# Needs /ids with ROOT_PARTUUID and BOOT_PARTUUID; optional: VF2LT_USER, VF2LT_HOST (host name) and
+# VF2LT_BOARD (visionfive-2-lite or visionfive-2-v1.3b).
 set -e
 . /ids
 P=default/linux/riscv/23.0/rv64/lp64d/desktop/plasma/systemd
@@ -20,12 +21,11 @@ mkdir -p /etc/X11/xorg.conf.d /etc/xdg
 printf 'Section "InputClass"\n  Identifier "keyboard"\n  MatchIsKeyboard "on"\n  Option "XkbLayout" "us"\n  Option "XkbModel" "pc105"\nEndSection\n' > /etc/X11/xorg.conf.d/00-keyboard.conf
 printf '[Layout]\nLayoutList=us\nUse=true\n' > /etc/xdg/kxkbrc
 printf '[Formats]\nLANG=de_DE.UTF-8\n\n[Translations]\nLANGUAGE=de\n' > /etc/xdg/plasma-localerc
-echo vf2lt > /etc/hostname
-printf '127.0.0.1 localhost vf2lt\n::1 localhost vf2lt\n' > /etc/hosts
 
 # --- boot
 echo "root=PARTUUID=$ROOT_PARTUUID rootfstype=ext4 rootwait rw console=ttyS0,115200 console=tty0 loglevel=4 earlycon=sbi video=efifb:off video=1920x1080@60" > /etc/kernel/cmdline
 echo gentoo > /etc/kernel/entry-token
+echo "starfive/jh7110-starfive-${VF2LT_BOARD:-visionfive-2-lite}.dtb" > /etc/kernel/devicetree
 : > /etc/fstab  # filled at the end: the kernel package refuses to install while a listed /boot is not mounted
 
 export FEATURES="-sandbox -usersandbox -pid-sandbox -network-sandbox -ipc-sandbox -userpriv -buildpkg -getbinpkg"
@@ -40,6 +40,8 @@ $EM --update --deep --newuse @world
 # The UKI and the fallback copy embed the command line: regenerate them in case the kernel was already installed
 for k in /lib/modules/*/; do kernel-install add "$(basename "$k")" "$k/vmlinuz"; done
 grep -qF "$(cat /etc/kernel/cmdline)" /boot/vf2lt.env
+grep -aqF "starfive,${VF2LT_BOARD:-visionfive-2-lite}" /boot/vf2lt/board.dtb
+for u in /boot/EFI/Linux/*.efi; do objcopy -O binary --only-section=.dtb "$u" /tmp/uki.dtb; cmp -n "$(stat -c %s /boot/vf2lt/board.dtb)" /tmp/uki.dtb /boot/vf2lt/board.dtb; done
 
 # --- systemd-boot (U-Boot starts the removable-media path, no EFI variables needed)
 cp /usr/lib/systemd/boot/efi/systemd-bootriscv64.efi /boot/EFI/BOOT/BOOTRISCV64.EFI

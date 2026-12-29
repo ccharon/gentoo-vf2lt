@@ -1,5 +1,5 @@
 [Unit]
-Description=VisionFive 2 Lite: grow the root partition to full size
+Description=VisionFive 2: grow the root partition to full size
 ConditionPathExists=!/var/lib/vf2lt/grown
 After=local-fs.target
 

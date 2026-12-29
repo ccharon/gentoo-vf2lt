@@ -6,9 +6,10 @@ set -euo pipefail
 die() { echo "Error: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "please run as root"
 d=${VF2LT_UBOOT:-/usr/share/vf2lt/u-boot}; spl=$d/u-boot-spl.bin.normal.out; itb=$d/u-boot.itb
-tr '\0' '\n' < /proc/device-tree/compatible | grep -qx 'starfive,visionfive-2-lite' || die "this is not a VisionFive 2 Lite"
+tr '\0' '\n' < /proc/device-tree/compatible | grep -qxE 'starfive,visionfive-2-(lite|v1.2a|v1.3b)' || die "this is not a VisionFive 2"
 [ -s "$spl" ] && [ -s "$itb" ] || die "U-Boot files not found in $d (package sys-boot/u-boot-vf2lt)"
-grep -aq 'visionfive-2-lite' "$itb" || die "$itb has no device tree for this board"
+board=$(tr '\0' '\n' < /proc/device-tree/compatible | sed -n 's/^starfive,\(visionfive-2-.*\)/\1/p' | head -1)
+grep -aqF "$board" "$itb" || die "$itb has no device tree for this board"
 modprobe spi-cadence-quadspi 2>/dev/null || true; modprobe spi-nor 2>/dev/null || true; udevadm settle
 part() { sed -n "s/^\(mtd[0-9]*\):.*\"$1\"\$/\1/p" /proc/mtd; }
 mspl=$(part spl) menv=$(part uboot-env) mub=$(part uboot)

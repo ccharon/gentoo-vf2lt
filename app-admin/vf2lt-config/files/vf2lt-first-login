@@ -9,7 +9,7 @@ flag=$HOME/.config/vf2lt-initial-password
 # t ENGLISH GERMAN: print the text in the language of the session
 t() { case ${LC_ALL:-${LC_MESSAGES:-$LANG}} in de*) printf '%s' "$2" ;; *) printf '%s' "$1" ;; esac; }
 
-t "Welcome to Gentoo on the VisionFive 2 Lite." "Willkommen bei Gentoo auf dem VisionFive 2 Lite."; echo
+t "Welcome to Gentoo on the VisionFive 2." "Willkommen bei Gentoo auf dem VisionFive 2."; echo
 t "This account still has the initial password of the image (gentoo). Please choose a new one." \
   "Dieses Konto hat noch das Startpasswort des Images (gentoo). Bitte ein neues festlegen."; echo; echo
 until passwd; do echo; t "Not changed, please try again." "Nicht geändert, bitte noch einmal."; echo; done

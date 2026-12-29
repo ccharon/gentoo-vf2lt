@@ -4,7 +4,7 @@
 EAPI=8
 
 inherit systemd tmpfiles udev
-DESCRIPTION="VisionFive 2 Lite system configuration, SSD installer and helpers"
+DESCRIPTION="VisionFive 2 (Lite) system configuration, SSD installer and helpers"
 HOMEPAGE="https://wiki.gentoo.org/wiki/StarFive_VisionFive_2"
 S="${WORKDIR}"
 LICENSE="GPL-2"

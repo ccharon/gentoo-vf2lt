@@ -65,6 +65,17 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
   boot uses the EFI memory map from U-Boot.
 - Serial console: pins 6 (GND, also 9), 8 (TX), 10 (RX), 115200 8N1.
 
+### VisionFive 2 (not Lite), 1.3B
+
+Prepared, **not tested on the board yet**. Same packages; `/etc/kernel/devicetree` names the device tree
+(`starfive/jh7110-starfive-visionfive-2-v1.3b.dtb`; without the file the hooks take the one of the Lite). Differences:
+JH7110 with up to 1.5 GHz, two Ethernet ports, no Wi-Fi on the board, `mmc 0` is the eMMC socket and `mmc 1` the microSD
+card. U-Boot recognizes the board by its EEPROM, one build serves both. Wi-Fi stick Edimax EW-7612UAn V2 (`7392:7822`,
+RTL8192CU, 2.4 GHz only): driver `rtl8xxxu`, firmware `sys-firmware/rtl8192cu-firmware`.
+After a change of `/etc/kernel/devicetree` run `kernel-install add` for every kernel (command in `docs/recovery.md`),
+only that puts the new device tree into the UKI. Before installing the complete `sys-kernel/linux-firmware`:
+`emerge --deselect sys-firmware/rtl8192cu-firmware`, the two block each other.
+
 ## Boot chain
 
 Factory U-Boot: `boot ROM -> U-Boot (SPI) -> /boot/vf2_uEnv.txt -> boot.scr -> systemd-boot -> UKI`
@@ -85,7 +96,7 @@ Mainline U-Boot 2026.10: `boot ROM -> U-Boot (SPI) -> EFI boot manager (bootflow
   `video=efifb:off` in `/etc/kernel/cmdline` covers kernels built without it. Keep both.
 - The factory U-Boot prints only to the serial port. After its logo the screen stays dark until the HDMI
   driver is loaded from the root file system.
-- The microSD card is `mmc 0` in U-Boot (`mmc 1` does not exist on this board).
+- On the Lite the microSD card is `mmc 0` in U-Boot (`mmc 1` does not exist there).
 - U-Boot does not store EFI variables persistently, so `bootctl set-default` is unreliable. Set the
   default in `/boot/loader/loader.conf`.
 - After changing `boot.cmd` or a hook, run `image/build/40-boottest.sh` on a PC (all four
@@ -116,7 +127,7 @@ Then `emerge -1 =sys-kernel/gentoo-kernel-$V` and check **before** rebooting:
 C=/usr/src/linux-$V-gentoo-dist/.config
 # every requested option must really be set, merge_config silently drops unmet ones
 grep '^CONFIG' /etc/kernel/config.d/50-vf2lt.config | while read -r l; do grep -qxF "$l" "$C" || echo "MISSING $l"; done
-ls /lib/modules/$V-gentoo-dist/dtb/starfive/*visionfive-2-lite.dtb
+ls /lib/modules/$V-gentoo-dist/dtb/$(cat /etc/kernel/devicetree || echo starfive/jh7110-starfive-visionfive-2-lite.dtb)
 # rebuilt the same version with a driver changed from =m to =y? Old .ko files can stay behind and break other modules
 # (seen: a stale drm_kms_helper.ko kept powervr from loading). This must print nothing; else delete them, run depmod:
 M=/lib/modules/$V-gentoo-dist; while read -r m; do [ -e "$M/$m" ] && echo "STALE $m"; done < $M/modules.builtin
@@ -258,8 +269,9 @@ Scripts in `image/build/`, project directory = parent of this repository, everyt
    builds a prepared list in parallel, use it when emerge's own scheduler runs only one job because of
    dependency cycles), `24-board.sh` (kernel, U-Boot), `30-uboot.sh`.
 2. `start-target.sh`, then `50-target.sh` in the container: installs the binaries, user, services, UKI.
-   `target/ids` (outside the repository) holds `ROOT_PARTUUID`, `BOOT_PARTUUID` and `VF2LT_USER`.
-3. `make-image.sh NAME`: writes `out/NAME`.
+   `target/ids` (outside the repository) holds `ROOT_PARTUUID`, `BOOT_PARTUUID` and `VF2LT_USER`, optionally
+   `VF2LT_HOST` and `VF2LT_BOARD`. For a second board use another directory: `start-target.sh target-vf2`.
+3. `make-image.sh NAME [TARGET]`: writes `out/NAME`.
 4. Tests: `40-boottest.sh` (boot chain), `70-vm.py` (complete image with screen and keyboard).
 
 ## Versioning
