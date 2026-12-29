@@ -23,6 +23,7 @@ kde-plasma/plasma-nm
 kde-plasma/plasma-pa
 kde-plasma/plasma-workspace
 kde-plasma/powerdevil
+kde-plasma/sddm-kcm
 kde-plasma/spectacle
 kde-plasma/systemsettings
 kde-plasma/xdg-desktop-portal-kde

@@ -88,6 +88,9 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Known limits
 
+- No suspend: the board did not wake up again, no reaction on the serial console or the network, the power had to be cut.
+  Seen once on the VisionFive 2 1.3B, where Plasma suspended the idle board; waking it with the USB keyboard was not
+  checked, the Lite was not tried. Cause open. `vf2lt-config-8` forbids suspend on both.
 - Video decoder: 10-bit video and 4K H.264 made mpv hang. Use the CPU for them.
 - HDMI output: 4K at 30 Hz or 1440p at 60 Hz at most (board specification, patch 0058).
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
@@ -114,6 +117,9 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: `vf2lt-config-8`: suspend is forbidden, see Known limits. SDDM uses the theme Schiefer; `kde-plasma/sddm-kcm`,
+  its page in System Settings, is part of the image. The theme works on both boards. On the Lite, logind
+  refuses suspend and hibernation with only the file of the package. No image was built with these changes yet.
 - 2026-12-29: U-Boot 2026.10-r3: a keyboard behind a KVM switch that comes up slowly works at the prompt and in the
   systemd-boot menu, no more flood of `WARN endpoint is halted` (patches 0006 and 0007, `docs/patches.md`). Tested on the
   VisionFive 2 1.3B, loaded over the serial line: keyboard found in 4 of 4 starts after a `reset`, `boot` typed at the

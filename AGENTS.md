@@ -194,6 +194,12 @@ Left out of Plasma: X11 session, Discover, Baloo, `qtwebengine`, Plymouth.
   `50-target.sh` replaces both overlays by fresh clones: only committed files get into the image, and no reflog, private
   terms or unreachable objects of the build host. `60-image.sh` stops if it finds a reflog or the private terms.
 - `/etc/xdg/kdeglobals` names the global theme for the first login. Users change it in System Settings.
+- SDDM uses the theme Schiefer, too (`sddm.conf`). The System Settings page (`kde-plasma/sddm-kcm`) writes
+  `/etc/sddm.conf.d/kde_settings.conf`, which wins over `50-vf2lt.conf`.
+- **No suspend:** the VisionFive 2 did not wake up from s2idle (`docs/status.md`, Known limits), and Plasma suspends an
+  idle computer by default.
+  `/usr/lib/systemd/sleep.conf.d/50-vf2lt.conf` forbids it. To test it again, put a file of the same name into
+  `/etc/systemd/sleep.conf.d` and have someone at the power switch.
 - `plasma-kwin_wayland.service.d/50-vf2lt.conf` sets `ZINK_INLINE_UNIFORMS=1` for KWin in Plasma, `vf2lt-lxqt` does it
   in LXQt. A change belongs into both.
 - Entries that only make sense in LXQt need `OnlyShowIn=LXQt;`, also the shortcuts: otherwise they compete with those

@@ -63,6 +63,8 @@ src_install() {
 	newtmpfiles "${FILESDIR}/thp.conf" vf2lt-thp.conf
 	insinto /usr/lib/sysctl.d
 	newins "${FILESDIR}/sysctl.conf" 60-vf2lt.conf
+	insinto /usr/lib/systemd/sleep.conf.d
+	newins "${FILESDIR}/sleep.conf" 50-vf2lt.conf
 	udev_dorules "${FILESDIR}/72-vf2lt-udmabuf.rules"
 
 	# same look for GTK programs
