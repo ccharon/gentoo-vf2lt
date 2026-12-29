@@ -80,6 +80,7 @@ than 100 ms and the desktop is barely usable. The commit message of each patch e
 | 0133 | texture uploads load a word of every cache line of a 1 KiB block before copying it | **local** | performance, the copy takes 18 % less time |
 | 0134 | `textureSize()`, levels and layer limit of linear images: the texture state has another layout for them, the size came out halved | **local** | **yes**, Firefox showed hardware decoded video in the upper left quarter only |
 | 0135 | `texelFetch()` from combined image/samplers uses the point sampler; it returned the average of four texels with linear filtering | **local** | **yes**, wrong pictures |
+| 0136 | reads of buffer textures are limited to the buffer; the hardware only checks the 8192 texels wide image behind it | **local** | **yes** with 0132, uploads from a buffer with an odd height read one row too many: page fault, GPU context lost |
 
 AYJ = <https://github.com/ayiejosh/a733-powervr-fex>, `mesa/open-driver-series`, commit `fd50d1520d11`, MIT
 license, written for the BXM-4-64 of the Allwinner A733. OPV-M = directory `mesa/patches-git9a2b374` of OPV

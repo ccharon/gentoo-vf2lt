@@ -1,6 +1,6 @@
 # Status
 
-Last change: 2026-12-28. The system runs on the board from the NVMe SSD, booted by mainline U-Boot 2026.10 from the SPI flash:
+Last change: 2026-12-29. The system runs on the board from the NVMe SSD, booted by mainline U-Boot 2026.10 from the SPI flash:
 desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 
 | Component | Version | Built | QEMU | Board |
@@ -8,7 +8,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Kernel | gentoo-kernel 7.3.11 + 73 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
-| Mesa | 26.3.2 + 135 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
+| Mesa | 26.3.2 + 136 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
@@ -107,11 +107,15 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: GPU resets while Firefox plays video, Mesa patch 0136. Uploads from a pixel buffer with an odd height read
+  one row behind the buffer. Patch 0132 made that likely, as large buffers take this way since then. On the board
+  1850x257 and 1850x259 RGBA8 faulted every time and don't any more, pictures compared. The check makes a 1920x1080
+  upload from a buffer take 10.6 instead of 9.3 ms. Several minutes of video in many sizes and full screen: no such reset.
+  Open: a rarer reset with a page fault in a geometry job at an address far outside of all mappings, also seen before
+  0132. The two that were recorded came within 0.15 s of a change of the window size in Firefox.
 - 2026-12-29: Mesa patches 0134 and 0135, wrong size and texels of textures. Firefox shows hardware decoded video in full
   size again; checked by reading back what its compositor draws for a test video with 16 fields. Known: up to 720p
   Firefox takes the colours of hardware decoded BT.709 video for BT.601, fields were up to 16 of 255 off.
-  Open: four short GPU resets (page fault in a geometry job, "context reset" in dmesg) on 2026-12-28 while Firefox was
-  probably in use; not reproduced yet with web video, moving windows or the test programs.
 - 2026-12-28: Faster texture uploads, Mesa patches 0132 and 0133: 1920x1080 RGBA8 from a buffer object 8.5 instead of
   180 ms, from memory 18.3 instead of 21.4 ms. Contents compared after 400 random uploads from memory, 40 through buffers
   and for buffer textures of up to 67108864 texels.
