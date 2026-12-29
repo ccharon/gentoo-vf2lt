@@ -11,7 +11,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Mesa | 26.3.2 + 148 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, KDE Plasma, LXQt on KWin | 2.5 / 6.7.6 / Qt 6.12.1 | yes | LXQt only: login, desktop, shortcuts, System Settings, lock/unlock | login, desktop, lock/unlock in both sessions |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
-| U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
+| U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1. -r3 is flashed on the VisionFive 2 (not Lite), not tested on the Lite |
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
 | Ethernet | - | yes | cannot be emulated | 1 Gbit/s link, about 1 % receive errors, see Known limits |
@@ -116,9 +116,9 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 - 2026-12-29: U-Boot 2026.10-r3: a keyboard behind a KVM switch that comes up slowly works at the prompt and in the
   systemd-boot menu, no more flood of `WARN endpoint is halted` (patches 0006 and 0007, `docs/patches.md`). Tested on the
-  VisionFive 2 1.3B, loaded over the serial line, not flashed yet: keyboard found in 4 of 4 starts after a
-  `reset`, `boot` typed at the prompt, countdown of the menu stopped with a key. Not tested yet: a start after power-on
-  and from the SPI flash. The mouse behind the same switch was found in 1 of these 4 starts;
+  VisionFive 2 1.3B, loaded over the serial line: keyboard found in 4 of 4 starts after a `reset`, `boot` typed at the
+  prompt. Then flashed there. One start after power-on over the serial line and one from the SPI flash: countdown of the
+  menu stopped with a key both times. The mouse behind the same switch was missing in 3 of the 4 starts after a `reset`;
   U-Boot does not need it. Not tested on the Lite.
 - 2026-12-29: The same packages run on a VisionFive 2 1.3B with 8 GB (not Lite), image built with `VF2LT_BOARD`. Tested on
   the board, started from the microSD card by the factory U-Boot: Plasma login, HDMI picture, GPU (window test without

@@ -67,7 +67,7 @@ When you change `/etc/portage` or `/etc/kernel` on the board, make the same chan
 
 ### VisionFive 2 (not Lite), 1.3B
 
-Runs from the NVMe SSD with mainline U-Boot 2026.10-r2 in the SPI flash; the microSD card with the factory U-Boot 2021.10
+Runs from the NVMe SSD with mainline U-Boot 2026.10-r3 in the SPI flash; the microSD card with the factory U-Boot 2021.10
 works, too. Instead of the BOOT button of the Lite it has two switches, RGPIO_0 and RGPIO_1: both on L boot from the SPI
 flash, both on H load U-Boot over the serial line (`tools/uart-boot`). Go by the letters on the board, not by "ON" on the
 switch. On H a reboot ends in the boot ROM again. Same packages; `/etc/kernel/devicetree` names the device tree
