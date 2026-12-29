@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 10:21:06 +0100
+Subject: [PATCH] riscv: dts: starfive: jh7110: Let the CMA pool move below 4
+ GiB
+
+The pool has a size of 512 MiB and its alloc-ranges property allows just
+the 512 MiB at 0x70000000. With KASLR the EFI stub sometimes places the
+kernel image in that range. The pool cannot be allocated then:
+
+  OF: reserved mem: failed to allocate memory for node 'linux,cma': size 512 MiB
+
+and the kernel falls back to its default pool of 256 MiB. This happened
+in 9 of 41 boots of a VisionFive 2 Lite.
+
+The devices that use the pool have 32 address bits, so allow all memory
+below 4 GiB.
+---
+ arch/riscv/boot/dts/starfive/jh7110-common.dtsi | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/arch/riscv/boot/dts/starfive/jh7110-common.dtsi b/arch/riscv/boot/dts/starfive/jh7110-common.dtsi
+index 1f3245d40..1226a43fa 100644
+--- a/arch/riscv/boot/dts/starfive/jh7110-common.dtsi
++++ b/arch/riscv/boot/dts/starfive/jh7110-common.dtsi
+@@ -40,16 +40,17 @@ reserved-memory {
+ 
+ 		/*
+ 		 * The display controller allocates its framebuffers from CMA,
+-		 * and the default pool is too small for them. Keep the pool
+-		 * inside the range the controller can address; it fits in the
+-		 * memory every VisionFive 2 variant has.
++		 * and the default pool is too small for them. The controller
++		 * has 32 address bits, so any place below 4 GiB will do. Do
++		 * not limit the pool to a range of its own size: with KASLR
++		 * the kernel image may be placed there and the pool is lost.
+ 		 */
+ 		linux,cma {
+ 			compatible = "shared-dma-pool";
+ 			reusable;
+ 			size = <0x0 0x20000000>;
+ 			alignment = <0x0 0x1000>;
+-			alloc-ranges = <0x0 0x70000000 0x0 0x20000000>;
++			alloc-ranges = <0x0 0x40000000 0x0 0xc0000000>;
+ 			linux,cma-default;
+ 		};
+ 	};
+-- 
+2.56.1
+

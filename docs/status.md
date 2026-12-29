@@ -5,7 +5,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 
 | Component | Version | Built | QEMU | Board |
 |---|---|---|---|---|
-| Kernel | gentoo-kernel 7.3.11 + 76 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
+| Kernel | gentoo-kernel 7.3.11 + 77 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
 | Mesa | 26.3.2 + 148 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
@@ -15,7 +15,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
 | Ethernet | - | yes | cannot be emulated | 1 Gbit/s link, about 1 % receive errors, see Known limits |
-| HDMI audio | - | yes | cannot be emulated | open |
+| HDMI audio | - | yes | cannot be emulated | works (tried by ear) |
 | Video decoder (H.264, HEVC) | kernel patches 0062 to 0072, `wave511-jh7110-firmware` 1.0 | yes | cannot be emulated | works, output identical to the CPU decoder, see Video |
 
 The full image was tested with `image/build/70-vm.py`: it starts the kernel of the image directly,
@@ -89,8 +89,6 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 ## Known limits
 
 - Video decoder: 10-bit video and 4K H.264 made mpv hang. Use the CPU for them.
-- Kernel patch 0061 (LAN) runs on the board, but was not tested with a cable.
-
 - HDMI output: 4K at 30 Hz or 1440p at 60 Hz at most (board specification, patch 0058).
 - The start menu does not open by key before the first mouse click of a session (Wayland popup rules).
 - No Bluetooth: the submitted AIC8800 driver only covers Wi-Fi.
@@ -105,6 +103,7 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 - Ethernet receives with errors: about 1 % of the packets (`rx_errors`), 32 to 34 Mbit/s towards the board, 590 to 660
   from it (the PC was on Wi-Fi). Same with the factory U-Boot and with 2026.10-r1, so U-Boot is not the cause. Only one
   cable tried; next suspect is the RX delay of the YT8531 PHY in the device tree.
+  These numbers are from before kernel patch 0061. With it the network works over the cable, not measured again.
 - Ethernet failed once at boot with `Failed to reset the dma`: no cable, 2026.10-r1 started from RAM. `ip link set end0 down`
   and `up` brought it back; a later boot without a cable was fine. U-Boot 2026.10 itself also reported `EQOS_DMA_MODE_SWR
   stuck` once. Suspected, not proven: the PHY sleeps without a cable and stops the RX clock the reset needs.
@@ -115,6 +114,10 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: Kernel patch 0077: the memory pool for display and video (CMA) may lie anywhere below 4 GiB. With KASLR the
+  kernel was sometimes placed in the only allowed range, then 256 of 512 MiB were left: 9 of the 41 boots before. Now
+  15 of 15 boots have the full pool, in 5 of them the kernel was in the old range. Video decoder with the pool at its
+  new place: H.264 and HEVC up to 1080p, output identical to the CPU decoder.
 - 2026-12-29: GPU resets when a program ends, kernel patch 0076. The driver took the memory of a program away while the GPU
   still worked for it. A test that kills itself during vertex work gave 66 resets in 15 runs, now none in 45; with 0.6 s
   of pixel work none in 24. With 7 s of work left there are still resets, the driver waits for 1 s only. The rare

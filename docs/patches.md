@@ -38,6 +38,7 @@ latest revision.
 | 0074 | PCIe: the host bridge no longer writes received messages to RAM. An SK hynix BC901 sends one on every exit from L1, and each overwrote 16 bytes at 0x60000000 | **local**, tested on the board, 22 writes in 18 s without it, 0 with it | mainline has the fix |
 | 0075 | GPU driver: get the CCCB fence of a job under its lock; two cores could use and free it at the same time | **local**, warning `refcount_t: addition on 0; use-after-free` seen once while moving windows | mainline has the fix |
 | 0076 | GPU driver: wait up to 1 s for the GPU before the memory of a closed file is unmapped | **local**, tested on the board: 15 programs killed during vertex work gave 66 GPU resets, now 45 give none. Jobs that need longer than 1 s still fault | mainline has a fix |
+| 0077 | Device tree: the 512 MiB CMA pool may lie anywhere below 4 GiB. With KASLR the kernel image was sometimes placed in the only allowed range, then just 256 MiB were left (9 of 41 boots) | **local**, tested on the board: 15 boots with KASLR, the full pool each time, 5 of them with the kernel in the old range | mainline has a fix |
 
 0043/0044 are backports; review 0042 and 0048 whenever that series is updated.
 
