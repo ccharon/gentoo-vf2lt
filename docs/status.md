@@ -118,7 +118,8 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 - 2026-12-29: Mesa patches 0145 to 0148, faults of 0137, 0139, 0141 and 0142 found in a review, and an older one. New
   tests on the board: indices past the end of the buffer with attributes that end more than one stride after the start of
   their element (358 of 5568 values from foreign memory before, none after), `NMin`/`NMax` of `FMin`/`FMax` with NaN in Vulkan
-  (33 of 160 wrong before, none after), vertex bindings without a buffer (crash before, zeros after). SuperTuxKart unchanged (3 rounds each).
+  (33 of 160 wrong before, none after), vertex bindings without a buffer (crash before, zeros after). SuperTuxKart with a
+  2560x1440 desktop: 20.4, 21.4 and 21.2 pictures/s with 144 patches, 20.7, 21.0 and 22.7 with 148.
 - 2026-12-29: Random memory corruption found, kernel patch 0074. The PCIe bridge wrote a message of the NVMe drive to RAM
   at 0x60000000 on every exit of the link from L1, 16 bytes each time. Found through two crashes of SuperTuxKart whose
   memory showed the same 16 bytes at the start of a page. One read per second from the idle drive gave 42 and 40 writes
