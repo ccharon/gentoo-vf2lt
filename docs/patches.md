@@ -36,6 +36,8 @@ latest revision.
 | 0062–0072 | video decoder: Wave511 (H.264, HEVC) in the `wave5` driver, DT node, fixes for power saving, seeking and the end of a video | <https://github.com/jtpsinc/jh7110-video-ubuntu-24.04>, commit `54352e372b80`, for 7.4-rc7 and tested there on a VisionFive 2 v1.3B; 0067: context adapted to 7.3 | mainline supports the JH7110 |
 | 0073 | DC8200: overlay plane for video (NV12, I420, P010 and others, scaling). KWin 6.7 uses it only with `KWIN_USE_OVERLAYS=1` | <https://github.com/jtpsinc/jh7110-smooth-video-ubuntu-24.04>, commit `e041918a0495`; ported to 7.3 | mainline has the plane |
 | 0074 | PCIe: the host bridge no longer writes received messages to RAM. An SK hynix BC901 sends one on every exit from L1, and each overwrote 16 bytes at 0x60000000 | **local**, tested on the board, 22 writes in 18 s without it, 0 with it | mainline has the fix |
+| 0075 | GPU driver: get the CCCB fence of a job under its lock; two cores could use and free it at the same time | **local**, warning `refcount_t: addition on 0; use-after-free` seen once while moving windows | mainline has the fix |
+| 0076 | GPU driver: wait up to 1 s for the GPU before the memory of a closed file is unmapped | **local**, tested on the board: 15 programs killed during vertex work gave 66 GPU resets, now 45 give none. Jobs that need longer than 1 s still fault | mainline has a fix |
 
 0043/0044 are backports; review 0042 and 0048 whenever that series is updated.
 

@@ -5,7 +5,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 
 | Component | Version | Built | QEMU | Board |
 |---|---|---|---|---|
-| Kernel | gentoo-kernel 7.3.11 + 74 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
+| Kernel | gentoo-kernel 7.3.11 + 76 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
 | Mesa | 26.3.2 + 148 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
@@ -115,6 +115,12 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: GPU resets when a program ends, kernel patch 0076. The driver took the memory of a program away while the GPU
+  still worked for it. A test that kills itself during vertex work gave 66 resets in 15 runs, now none in 45; with 0.6 s
+  of pixel work none in 24. With 7 s of work left there are still resets, the driver waits for 1 s only. The rare
+  geometry resets with Firefox had the same signature; whether they are gone has to show in use.
+- 2026-12-29: Kernel patch 0075, use after free of a fence in the GPU driver, seen once in `tools/desktop-test`. Found by
+  reading the code, there is no test that triggers it. The kernel with both patches runs on the board.
 - 2026-12-29: Mesa patches 0145 to 0148, faults of 0137, 0139, 0141 and 0142 found in a review, and an older one. New
   tests on the board: indices past the end of the buffer with attributes that end more than one stride after the start of
   their element (358 of 5568 values from foreign memory before, none after), `NMin`/`NMax` of `FMin`/`FMax` with NaN in Vulkan

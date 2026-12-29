@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 09:28:05 +0100
+Subject: [PATCH] drm/imagination: Get the CCCB fence of a job under the lock
+
+pvr_queue_get_job_cccb_fence() took its reference after dropping job_lock.
+pvr_queue_check_job_waiting_for_cccb_space() can signal the fence, release it
+and set the pointer to NULL in between, which gave
+
+  refcount_t: addition on 0; use-after-free.
+  pvr_queue_get_job_cccb_fence+0x184/0x1b8 [powervr]
+  pvr_queue_prepare_job+0xf2/0x3c0 [powervr]
+  drm_sched_entity_pop_job+0x3a/0x218 [gpu_sched]
+
+and an underflow when the scheduler released the fence.
+
+Get the reference and check the pointer with the lock held.
+---
+ drivers/gpu/drm/imagination/pvr_queue.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/imagination/pvr_queue.c b/drivers/gpu/drm/imagination/pvr_queue.c
+index 357851955..c8933b30c 100644
+--- a/drivers/gpu/drm/imagination/pvr_queue.c
++++ b/drivers/gpu/drm/imagination/pvr_queue.c
+@@ -450,14 +450,15 @@ pvr_queue_get_job_cccb_fence(struct pvr_queue *queue, struct pvr_job *job)
+ {
+ 	struct pvr_queue_fence *cccb_fence;
+ 	unsigned int native_deps_remaining;
++	struct dma_fence *fence;
++
++	mutex_lock(&queue->cccb_fence_ctx.job_lock);
+ 
+ 	/* If the fence is NULL, that means we already checked that we had
+ 	 * enough space in the cccb for our job.
+ 	 */
+ 	if (!job->cccb_fence)
+-		return NULL;
+-
+-	mutex_lock(&queue->cccb_fence_ctx.job_lock);
++		goto out_unlock;
+ 
+ 	/* Count remaining native dependencies and check if the job fits in the CCCB. */
+ 	native_deps_remaining = job_count_remaining_native_deps(job);
+@@ -481,9 +482,13 @@ pvr_queue_get_job_cccb_fence(struct pvr_queue *queue, struct pvr_job *job)
+ 		pvr_queue_cccb_fence_init(job->cccb_fence, queue);
+ 
+ out_unlock:
++	/* pvr_queue_check_job_waiting_for_cccb_space() may signal and release
++	 * the fence as soon as the lock is dropped.
++	 */
++	fence = dma_fence_get(job->cccb_fence);
+ 	mutex_unlock(&queue->cccb_fence_ctx.job_lock);
+ 
+-	return dma_fence_get(job->cccb_fence);
++	return fence;
+ }
+ 
+ /**
