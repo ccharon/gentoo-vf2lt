@@ -11,7 +11,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Mesa | 26.3.2 + 148 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, KDE Plasma, LXQt on KWin | 2.5 / 6.7.6 / Qt 6.12.1 | yes | LXQt only: login, desktop, shortcuts, System Settings, lock/unlock | login, desktop, lock/unlock in both sessions |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
-| U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1. -r3 is flashed on the VisionFive 2 (not Lite), not tested on the Lite |
+| U-Boot for SPI (optional) | 2026.10-r3 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r3 is flashed on the Lite and on the VisionFive 2 1.3B and boots the SSD; systemd-boot menu on HDMI and USB keyboard work on both |
 | HDMI | - | yes | cannot be emulated | 1920x1080 at 60 Hz works |
 | Wi-Fi | - | yes | cannot be emulated | WPA2 on 5 GHz works, WPA3 does not |
 | Ethernet | - | yes | cannot be emulated | 1 Gbit/s link, about 1 % receive errors, see Known limits |
@@ -120,6 +120,8 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 - 2026-12-29: `vf2lt-config-8`: suspend is forbidden, see Known limits. SDDM uses the theme Schiefer; `kde-plasma/sddm-kcm`,
   its page in System Settings, is part of the image. The theme works on both boards. On the Lite, logind
   refuses suspend and hibernation with only the file of the package. No image was built with these changes yet.
+- 2026-12-29: U-Boot 2026.10-r3 is flashed on the Lite, too, over SSH without a start from RAM before. One restart from the
+  SPI flash: entry selected in the systemd-boot menu with the USB keyboard, system started without errors.
 - 2026-12-29: U-Boot 2026.10-r3: a keyboard behind a KVM switch that comes up slowly works at the prompt and in the
   systemd-boot menu, no more flood of `WARN endpoint is halted` (patches 0006 and 0007, `docs/patches.md`). Tested on the
   VisionFive 2 1.3B, loaded over the serial line: keyboard found in 4 of 4 starts after a `reset`, `boot` typed at the
