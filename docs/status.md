@@ -118,8 +118,9 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 - 2026-12-29: Random memory corruption found, kernel patch 0074. The PCIe bridge wrote a message of the NVMe drive to RAM
   at 0x60000000 on every exit of the link from L1, 16 bytes each time. Found through two crashes of SuperTuxKart whose
   memory showed the same 16 bytes at the start of a page. One read per second from the idle drive gave 42 and 40 writes
-  in 40 s, none with L1 off. The register change was tested on the running system; the kernel with the patch has not
-  been booted yet. Workaround for older kernels: write 0 to `/sys/bus/pci/devices/0001:01:00.0/link/l1_aspm`.
+  in 40 s, none with L1 off. The kernel with the patch runs on
+  the board: no write in 18 s with L1 on, 22 with the old register value for comparison, none after setting it back.
+  Workaround for older kernels: write 0 to `/sys/bus/pci/devices/0001:01:00.0/link/l1_aspm`.
 - 2026-12-29: Vertex work of the GPU, Mesa patches 0137 to 0144. SuperTuxKart 24.8 instead of 17.0 pictures/s. Checked:
   4096 results of `min`/`max` with NaN, infinity and signed zero, 200 random vertex layouts, indices behind the end of
   the buffers, frames of the game; glmark2 395 instead of 391 points.
