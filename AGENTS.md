@@ -131,7 +131,7 @@ After the reboot approved by the human: `uname -r`, `dmesg -l err,warn`,
 
 ## Procedure: new Mesa
 
-The patch set is large (136 patches, `docs/patches.md`). For a bugfix release (26.3.x) it often applies as is;
+The patch set is large (148 patches, `docs/patches.md`). For a bugfix release (26.3.x) it often applies as is;
 for a new series port it with `git rebase`, not patch by patch.
 
 1. `ebuild .../mesa-X.ebuild fetch`, unpack, `tools/vf2lt-patch-check media-libs/mesa <tree>`. If everything is

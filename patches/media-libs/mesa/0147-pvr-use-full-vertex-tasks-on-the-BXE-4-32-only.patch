@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 08:43:17 +0100
+Subject: [PATCH] pvr: use full vertex tasks on the BXE-4-32 only
+
+The other GPUs of the 8XE class are not tested with 32 vertices per task.
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index f19a642f26c..0825cfb78ed 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -9665,12 +9665,18 @@ void pvr_arch_calculate_vertex_cam_size(const struct pvr_device_info *dev_info,
+        vdm_cam_size < 96U) {
+       /* Comparisons are based on size including scratch per vertex vector. */
+       if (uvs_vertex_vector_size_in_dwords < (14U * 4U)) {
+-         /* Full tasks of 32 vertices (0 means 32) make better use of the USC.
+-          * The smaller CAM keeps the space for the vertices of the CAM and of
+-          * a task within what the other sizes need.
+-          */
+-         *cam_size_out = MIN2(23U, vdm_cam_size - 1U);
+-         *vs_max_instances_out = 0U;
++         if (pvr_get_packed_bvnc(dev_info) == PVR_BVNC_PACK(36, 50, 54, 182)) {
++            /* Full tasks of 32 vertices (0 means 32) make better use of the
++             * USC. The smaller CAM keeps the space for the vertices of the CAM
++             * and of a task within what the other sizes need. Only tested with
++             * the BXE-4-32.
++             */
++            *cam_size_out = MIN2(23U, vdm_cam_size - 1U);
++            *vs_max_instances_out = 0U;
++         } else {
++            *cam_size_out = MIN2(31U, vdm_cam_size - 1U);
++            *vs_max_instances_out = 16U;
++         }
+       } else if (uvs_vertex_vector_size_in_dwords < (20U * 4U)) {
+          *cam_size_out = 15U;
+          *vs_max_instances_out = 16U;
+-- 
+2.56.1
+

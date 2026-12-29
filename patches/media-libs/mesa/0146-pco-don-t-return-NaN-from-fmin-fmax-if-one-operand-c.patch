@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 08:43:17 +0100
+Subject: [PATCH] pco: don't return NaN from fmin/fmax if one operand can't be
+ NaN
+
+The analysis of NIR says that such a result is never NaN, also without
+nan_preserve. Another fmin/fmax with nan_preserve that uses the result then
+left out its check and returned NaN instead of the other operand.
+---
+ src/imagination/pco/pco_trans_nir.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 7c56c1b1071..a92e37de33d 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -4737,14 +4737,15 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
+    case nir_op_fmax: {
+       /* The hardware compare is false if an operand is NaN, which selects the
+        * second one. This is already right if only the first one may be NaN.
++       * Swap them also without nan_preserve: nir_analyze_fp_class() relies on
++       * min/max with one operand that is never NaN not to return NaN.
+        */
+-      bool nan_preserve = nir_alu_instr_is_nan_preserve(alu);
+-      if (nan_preserve && !alu_src_is_never_nan(tctx, alu, 1)) {
++      if (!alu_src_is_never_nan(tctx, alu, 1)) {
+          if (alu_src_is_never_nan(tctx, alu, 0)) {
+             pco_ref tmp_src = src[0];
+             src[0] = src[1];
+             src[1] = tmp_src;
+-         } else {
++         } else if (nir_alu_instr_is_nan_preserve(alu)) {
+             pco_ref result = pco_ref_new_ssa32(tctx->func);
+             trans_min_max(tctx, alu->op, result, src[0], src[1]);
+             instr = pco_nansel(&tctx->b, dest, src[1], result, src[0]);
+-- 
+2.56.1
+

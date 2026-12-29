@@ -54,7 +54,7 @@ Deliberately **not** included:
 
 ## Mesa (`patches/media-libs/mesa`)
 
-125 patches of the PowerVR performance work plus four local patches, ported from Mesa main `9a2b374656d` (the
+125 patches of the PowerVR performance work plus 23 local patches (from 0126), ported from Mesa main `9a2b374656d` (the
 commit both sources are written for) to the release 26.3.2. Without them a full-HD copy on the GPU takes more
 than 100 ms and the desktop is barely usable. The commit message of each patch explains what it does.
 
@@ -84,12 +84,16 @@ than 100 ms and the desktop is barely usable. The commit message of each patch e
 | 0136 | reads of buffer textures are limited to the buffer; the hardware only checks the 8192 texels wide image behind it | **local** | **yes** with 0132, uploads from a buffer with an odd height read one row too many: page fault, GPU context lost |
 | 0137 | adjacent vertex attributes of one binding are fetched with one DMA | **local** | performance, a triangle with 4 attributes takes 21.5 instead of 29.4 cycles |
 | 0138 | Zink keeps interleaved attributes in one binding on PowerVR | **local** | performance, needed for 0137 with OpenGL |
-| 0139 | 32 instead of 23 vertices per task if a vertex has at most 8 output words | **local** | performance |
+| 0139 | 32 instead of 16 vertices per task if a vertex has at most 8 output words (BXE-4-32 only since 0147) | **local** | performance |
 | 0140 | Zink compares the whole key of vertex shader variants; padding and unsupported formats were left out | **local** | **yes**, wrong attributes now and then |
 | 0141 | the last vertex DMA checks its index with a comparison instead of an extra empty DMA per vertex | **local** | performance, about 1.4 cycles per triangle |
 | 0142 | `min`/`max` that keep a number if the other operand is NaN take 1 or 2 instead of 5 instructions | **local** | performance, pixel shaders up to 28 % shorter |
 | 0143 | instructions are also paired across selects, comparisons and logic | **local** | performance, 1 to 3 % shorter shaders |
 | 0144 | vertex attributes with an instance divisor share their temporary registers in the PDS program | **local** | **yes**, a program with 8 or more of them hung in an endless loop |
+| 0145 | exact last index for vertex fetches past the end of a buffer | **local** | **yes** with 0137 and 0141, indices past the end read foreign memory if an attribute ends more than one stride after the start of its element |
+| 0146 | `fmin`/`fmax` don't return NaN if one operand can't be NaN | **local** | **yes** with 0142, wrong results in Vulkan shaders that mix `FMin` and `NMin` |
+| 0147 | limits 0139 to the BXE-4-32, the only GPU it was tested on | **local** | no, for other GPUs |
+| 0148 | vertex bindings without a buffer (`nullDescriptor`) read zeros | **local** | **yes**, `vkCmdBindVertexBuffers()` with a null handle crashed the program |
 
 AYJ = <https://github.com/ayiejosh/a733-powervr-fex>, `mesa/open-driver-series`, commit `fd50d1520d11`, MIT
 license, written for the BXM-4-64 of the Allwinner A733. OPV-M = directory `mesa/patches-git9a2b374` of OPV

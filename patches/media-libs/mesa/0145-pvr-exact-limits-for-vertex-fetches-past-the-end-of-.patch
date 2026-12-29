@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 08:43:17 +0100
+Subject: [PATCH] pvr: exact limits for vertex fetches past the end of a buffer
+
+The last valid index was calculated from whole strides. That is too high if an
+attribute ends more than one stride after the start of its element, because of
+its offset or because it is larger than the stride. Indices past the end then
+read up to a few kilobytes behind the buffer.
+
+This concerned the index that is compared for the last DMA (in use on GPUs with
+DDMADT since "pvr: check the index of the last vertex DMA with a comparison"),
+and the size for the test of the other DMAs, which merged attributes made
+larger. Also respect the size passed to vkCmdBindVertexBuffers2().
+---
+ src/imagination/vulkan/pds/pvr_pds.h         |  2 +-
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 62 +++++++++-----------
+ 2 files changed, 28 insertions(+), 36 deletions(-)
+
+diff --git a/src/imagination/vulkan/pds/pvr_pds.h b/src/imagination/vulkan/pds/pvr_pds.h
+index ef661639aa4..3cfcc7c11e9 100644
+--- a/src/imagination/vulkan/pds/pvr_pds.h
++++ b/src/imagination/vulkan/pds/pvr_pds.h
+@@ -1063,7 +1063,7 @@ struct pvr_pds_vertex_primary_program_input {
+ /* Use if pds_ddmadt is enabled. */
+ #define PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTR_DDMADT_OOB_BUFFER_SIZE (9)
+ 
+-/* Use if pds_ddmadt is not enabled. */
++/* Use if pds_ddmadt is not enabled, and for the last DMA if it is. */
+ #define PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTRIBUTE_MAX_INDEX (10)
+ 
+ #define PVR_PDS_CONST_MAP_ENTRY_TYPE_BASE_INSTANCE (11)
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 9fba6a8556f..f19a642f26c 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -6428,6 +6428,23 @@ pvr_arch_cmd_buffer_add_transfer_cmd(struct pvr_cmd_buffer *cmd_buffer,
+    return VK_SUCCESS;
+ }
+ 
++/* The last index with the whole attribute inside of the binding, which ends
++ * attribute_end bytes after the start of an element. This may be more than the
++ * stride. It is 0 if there is no such index: the robustness buffer replaces the
++ * binding then and holds one element.
++ */
++static uint32_t
++pvr_vertex_attribute_last_index(const struct pvr_vertex_binding *const binding,
++                                const uint32_t attribute_end,
++                                const uint32_t stride)
++{
++   /* All indices use the same element without a stride. */
++   if (stride == 0 || binding->size < attribute_end)
++      return 0;
++
++   return (uint32_t)((binding->size - attribute_end) / stride);
++}
++
+ static VkResult
+ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+                          const struct pvr_graphics_pipeline *const gfx_pipeline)
+@@ -6591,8 +6608,7 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+             &cmd_buffer->vk.dynamic_graphics_state;
+          uint32_t stride =
+             dynamic_state->vi_binding_strides[ddmadt_src3->binding_index];
+-         uint32_t valid_buffer_size =
+-            binding->buffer->vk.size - binding->offset - ddmadt_src3->offset;
++         uint32_t valid_buffer_size;
+          uint32_t attrib_size = ddmadt_src3->attrib_size_in_bytes;
+          uint32_t dma_size = ddmadt_src3->size_in_dwords * 4;
+          uint64_t control_qword;
+@@ -6620,20 +6636,11 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+           * See also the pseudocode in pvr_pds_generate_vertex_primary_program()
+           * before the "LAST DDMAD" mark, which explains how DDMAD(T) works.
+           */
+-         if (stride == 0) {
+-            /* All DMA requests happen on the same address */
+-            valid_buffer_size = 0;
+-         } else {
+-            uint32_t buffer_tail_size = valid_buffer_size % stride;
+-            valid_buffer_size -= buffer_tail_size;
+-            if (buffer_tail_size < attrib_size && valid_buffer_size != 0) {
+-               /* The buffer tail isn't big enough for a vertex attribute fetch
+-                * operation so the last valid DMA happens on the last whole
+-                * stride.
+-                */
+-               valid_buffer_size -= stride;
+-            }
+-         }
++         valid_buffer_size =
++            pvr_vertex_attribute_last_index(binding,
++                                            ddmadt_src3->offset + attrib_size,
++                                            stride) *
++            stride;
+          valid_buffer_size += dma_size;
+ 
+          pvr_csb_pack (&control_qword, PDSINST_DDMAD_FIELDS_SRC3, src3) {
+@@ -6655,27 +6662,12 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+             (struct pvr_const_map_entry_vertex_attribute_max_index *)entries;
+          const struct pvr_vertex_binding *const binding =
+             &state->vertex_bindings[attribute->binding_index];
+-         const uint64_t bound_size = binding->buffer->vk.size - binding->offset;
+-         const uint32_t attribute_end =
+-            attribute->offset + attribute->attrib_size_in_bytes;
+          const struct vk_dynamic_graphics_state *dynamic_state =
+             &cmd_buffer->vk.dynamic_graphics_state;
+-         const uint32_t stride =
+-            dynamic_state->vi_binding_strides[attribute->binding_index];
+-         uint32_t max_index;
+-
+-         /* If the stride is 0 then all attributes use the same single
+-          * element from the binding so the index can only be up to 0.
+-          */
+-         if (bound_size < attribute_end || stride == 0) {
+-            max_index = 0;
+-         } else {
+-            max_index = (uint32_t)(bound_size / stride) - 1;
+-
+-            /* There's one last attribute that can fit in. */
+-            if (bound_size % stride >= attribute_end)
+-               max_index++;
+-         }
++         const uint32_t max_index = pvr_vertex_attribute_last_index(
++            binding,
++            attribute->offset + attribute->attrib_size_in_bytes,
++            dynamic_state->vi_binding_strides[attribute->binding_index]);
+ 
+          PVR_WRITE(dword_buffer,
+                    max_index,
+-- 
+2.56.1
+

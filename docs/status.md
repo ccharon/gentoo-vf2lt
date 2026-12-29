@@ -8,7 +8,7 @@ desktop on HDMI, GPU, Wi-Fi, keyboard and mouse work.
 | Kernel | gentoo-kernel 7.3.11 + 74 patches | yes, as Gentoo package | full image runs | runs, sees 8 GB RAM, SD card and NVMe |
 | Boot chain via systemd-boot + UKI | U-Boot 2021.10 (vendor source) and 2026.10 | yes | works with both | works with both |
 | Boot chain, direct fallback | same | yes | works with both | open |
-| Mesa | 26.3.2 + 144 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
+| Mesa | 26.3.2 + 148 patches | yes | software rendering only | GPU driver works, `gpubench` and `tools/desktop-test` pass |
 | SDDM, LXQt on KWin, KDE parts | 2.5 / 6.7.6 / Qt 6.12.1 | yes | login, desktop, shortcuts, System Settings, lock/unlock | login and desktop work, the rest open |
 | `vf2lt-install-ssd` | - | yes | copy to a second disk boots on its own | works, the board boots from the SSD without SD card |
 | U-Boot for SPI (optional) | 2026.10-r2 + OpenSBI 1.9 | yes | finds and boots the system unattended (both modes, tested with -r1); USB keyboard in the menu (-r2) | -r2 is flashed and boots the SSD; menu on HDMI and USB keyboard tested before flashing, started by -r1 |
@@ -115,6 +115,10 @@ Measured on the board, test videos with 30 pictures per second (4K: 24):
 
 ## Changelog
 
+- 2026-12-29: Mesa patches 0145 to 0148, faults of 0137, 0139, 0141 and 0142 found in a review, and an older one. New
+  tests on the board: indices past the end of the buffer with attributes that end more than one stride after the start of
+  their element (358 of 5568 values from foreign memory before, none after), `NMin`/`NMax` of `FMin`/`FMax` with NaN in Vulkan
+  (33 of 160 wrong before, none after), vertex bindings without a buffer (crash before, zeros after). SuperTuxKart unchanged (3 rounds each).
 - 2026-12-29: Random memory corruption found, kernel patch 0074. The PCIe bridge wrote a message of the NVMe drive to RAM
   at 0x60000000 on every exit of the link from L1, 16 bytes each time. Found through two crashes of SuperTuxKart whose
   memory showed the same 16 bytes at the start of a page. One read per second from the idle drive gave 42 and 40 writes

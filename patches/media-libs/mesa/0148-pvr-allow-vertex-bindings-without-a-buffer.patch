@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ccharon <28619449+ccharon@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 08:55:00 +0100
+Subject: [PATCH] pvr: allow vertex bindings without a buffer
+
+vkCmdBindVertexBuffers2() read the size from a NULL pointer, although
+nullDescriptor is advertised. Such a binding has the size 0 now, which selects
+the robustness buffer, there the part with zeros only. Also use the vertex
+fetch with checks if only nullDescriptor is enabled.
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 11 ++++++++---
+ src/imagination/vulkan/pvr_arch_pipeline.c   | 10 +++++++---
+ 2 files changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 0825cfb78ed..880cfaf4c4d 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -58,6 +58,7 @@
+ #include "pvr_physical_device.h"
+ #include "pvr_pipeline.h"
+ #include "pvr_query.h"
++#include "pvr_robustness.h"
+ #include "pvr_rt_dataset.h"
+ #include "pvr_tex_state.h"
+ #include "pvr_types.h"
+@@ -3598,7 +3599,10 @@ void PVR_PER_ARCH(CmdBindVertexBuffers2)(VkCommandBuffer commandBuffer,
+       vb[firstBinding + i] = (struct pvr_vertex_binding){
+          .buffer = buffer,
+          .offset = pOffsets[i],
+-         .size = vk_buffer_range(&buffer->vk, pOffsets[i], size),
++         /* No buffer with nullDescriptor: size 0 selects the robustness
++          * buffer.
++          */
++         .size = buffer ? vk_buffer_range(&buffer->vk, pOffsets[i], size) : 0,
+       };
+    }
+ 
+@@ -6577,11 +6581,12 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+          if (binding->size <
+              (attribute->offset + attribute->attrib_size_in_bytes)) {
+             /* Replace with load from robustness buffer when no attribute is in
+-             * range
++             * range. Without a buffer all components must be zero.
+              */
+             addr = PVR_DEV_ADDR_OFFSET(
+                cmd_buffer->device->robustness_buffer->vma->dev_addr,
+-               attribute->robustness_buffer_offset);
++               binding->buffer ? attribute->robustness_buffer_offset
++                               : pvr_get_robustness_buffer_zeros_offset());
+          } else {
+             addr = PVR_DEV_ADDR_OFFSET(binding->buffer->dev_addr,
+                                        binding->offset + attribute->offset);
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index c9916f9977e..d0f2c19b9b4 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -255,10 +255,14 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
+    struct pvr_pds_vertex_primary_program_input *const input,
+    struct pvr_pds_attrib_program *const program_out)
+ {
++   /* Bindings without a buffer read from the robustness buffer. */
++   const bool robust_vertex_fetch =
++      device->vk.enabled_features.robustBufferAccess ||
++      device->vk.enabled_features.nullDescriptor;
+    const size_t const_entries_size_in_bytes =
+       pvr_pds_get_max_vertex_program_const_map_size_in_bytes(
+          &device->pdevice->dev_info,
+-         device->vk.enabled_features.robustBufferAccess);
++         robust_vertex_fetch);
+    struct pvr_pds_upload *const program = &program_out->program;
+    struct pvr_pds_info *const info = &program_out->info;
+    struct pvr_const_map_entry *new_entries;
+@@ -285,7 +289,7 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
+       input,
+       NULL,
+       info,
+-      device->vk.enabled_features.robustBufferAccess,
++      robust_vertex_fetch,
+       &device->pdevice->dev_info);
+ 
+    code_size_in_dwords = info->code_size_in_dwords;
+@@ -306,7 +310,7 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
+       input,
+       staging_buffer,
+       info,
+-      device->vk.enabled_features.robustBufferAccess,
++      robust_vertex_fetch,
+       &device->pdevice->dev_info);
+ 
+    assert(info->code_size_in_dwords <= code_size_in_dwords);
+-- 
+2.56.1
+
